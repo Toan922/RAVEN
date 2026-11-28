@@ -13,8 +13,8 @@ import cv2
 
 from raven.backend.config import drone_folder, stride_for
 from raven.backend.detection import MAX_CONSECUTIVE_FAILED_FRAMES, run_model
-from raven.backend.events import HumanDetected, PipelineStatus
-from raven.backend.geotag import geotag
+from raven.event_bus.events import HumanDetected, PipelineStatus
+from raven.pipeline.entities import Detection
 from raven.backend.latency import LatencyTracker
 from raven.backend.vault import write_image
 
@@ -217,20 +217,17 @@ def ingest_video(video_path, telemetry_data, model, bus, min_confidence, analysi
                 print(f"Failed to save frame {frame_index} to {frame_path}, detection not published", flush=True)
                 continue
 
-            # estimated ground position of the most confident person (FR-08, FR-09)
-            location, location_status = geotag(telemetry_row, results, frame.shape[1], frame.shape[0])
-
             bus.dispatch(HumanDetected(
-                frame=str(frame_path),
+                frame_path=str(frame_path),
                 frame_index=frame_index,
-                time=time.time(),
+                timestamp=time.time(),
                 telemetry=telemetry_row,
-                bounding_boxes=results,
+                detections=[Detection.from_dict(box) for box in results],
                 drone=drone or "",
                 source=str(video_path),
                 video_time=video_time,
-                location=location,
-                location_status=location_status,
+                frame_width=frame.shape[1],
+                frame_height=frame.shape[0],
             ))
             stats["events_published"] += 1
     finally:

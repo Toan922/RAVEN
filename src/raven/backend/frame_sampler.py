@@ -7,7 +7,7 @@ with the drone's live telemetry for that moment.
 
 import cv2
 import time
-from raven.backend.events import PipelineStatus
+from raven.event_bus.events import PipelineStatus
 
 # how long to wait for the stream to open before reporting feed_missing (FR-13.1)
 STREAM_TIMEOUT_MSEC = 10000 # milliseconds

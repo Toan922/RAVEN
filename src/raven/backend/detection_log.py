@@ -8,10 +8,8 @@ import threading
 from pathlib import Path
 
 from raven.backend import vault
-
-# the HumanDetected fields kept in the log, besides the event's id
-LOGGED_FIELDS = ("frame", "frame_index", "time", "telemetry", "bounding_boxes", "drone", "source", "video_time",
-                 "location", "location_status")
+from raven.alert_notification.alert import LocationStatus
+from raven.alert_notification.geotagger import Geotagger
 
 # how many of the newest records read_log returns, so a long-lived log doesn't flood the alert list
 MAX_REPLAYED = 10000
@@ -19,12 +17,42 @@ MAX_REPLAYED = 10000
 
 def event_record(event) -> dict:
     """
-    A HumanDetected event as a plain dict: its bubus event_id as "id", plus LOGGED_FIELDS.
+    A HumanDetected event as the plain dict the console's alert list, map and log use: "id" (the bubus event_id),
+    "frame", "frame_index", "time", "telemetry", "bounding_boxes" ([{"box_xyxy", "confidence", "location"?}]),
+    "drone", "source", "video_time", "session_id", plus "location" and "location_status" from the same geotag()
+    Alert Notification uses (FR-08, FR-09).
     """
-    record = {"id": str(event.event_id)}
-    for name in LOGGED_FIELDS:
-        record[name] = getattr(event, name, None)
-    return record
+    geotagger = Geotagger()
+    boxes, locations = [], []
+    for detection in event.detections:
+        located = geotagger.locate(event.telemetry, detection, event.frame_width, event.frame_height)
+        box = detection.to_dict()
+        if located.status == LocationStatus.ESTIMATED:
+            box["location"] = located.coordinates()
+        boxes.append(box)
+        locations.append((detection.confidence, located))
+    # the detection's location is the most confident person's (the drone's position when that person can't be placed)
+    if locations:
+        best = max(locations, key=lambda pair: pair[0])[1]
+        location, location_status = best.coordinates(), best.status.value
+    else:
+        location, location_status = None, LocationStatus.UNAVAILABLE.value
+    return {
+        "id": str(event.event_id),
+        "session_id": event.session_id,
+        "frame": event.frame_path,
+        "frame_index": event.frame_index,
+        "time": event.timestamp,
+        "telemetry": event.telemetry,
+        "bounding_boxes": boxes,
+        "drone": event.drone,
+        "source": event.source,
+        "video_time": event.video_time,
+        "frame_width": event.frame_width,
+        "frame_height": event.frame_height,
+        "location": location,
+        "location_status": location_status,
+    }
 
 
 class DetectionLog:

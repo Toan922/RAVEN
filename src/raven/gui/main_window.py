@@ -16,10 +16,10 @@ from PySide6.QtWidgets import (
 )
 
 from raven.backend import accounts as acl
-from raven.backend.bus import BackgroundBus
+from raven.event_bus.bus import BackgroundBus
 from raven.backend.config import RavenConfig, SearchSession
 from raven.backend.detection_log import DetectionLog, read_log
-from raven.backend.events import HumanDetected
+from raven.event_bus.events import HumanDetected
 from raven.gui.alerts import AlertModel, drone_colors
 from raven.gui.alerts_panel import STRIP_WIDTH, AlertsSidebar
 from raven.gui.feed_tab import FeedTab
@@ -684,9 +684,11 @@ class MainWindow(QMainWindow):
         """
         config = self.settings_tab.config()
         try:
-            pending = DiscordAlerts.outbox_for(config).pending()
-        except OSError as error:
-            self.log(f"Could not read the Discord outbox: {error}")
+            store = DiscordAlerts.store_for(config)
+            pending = store.load_all()
+            store.close()
+        except Exception as error:  # an unreadable store (OSError, sqlite3.Error): report it, keep the console up
+            self.log(f"Could not read the unsent Discord alerts: {error}")
             return
         if not pending:
             return

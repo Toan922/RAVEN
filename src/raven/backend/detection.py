@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from raven.backend.events import PipelineStatus
+from raven.event_bus.events import PipelineStatus
 
 # get the root directory of the project
 ROOT_DIR = Path(__file__).resolve().parents[3]

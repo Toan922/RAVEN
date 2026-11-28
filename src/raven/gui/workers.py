@@ -1,7 +1,7 @@
 """
 Background work for the GUI, so model inference and the event bus never freeze the window.
 
-The console runs one Detection Event Bus (a bubus EventBus on its own thread, see raven.backend.bus):
+The console runs one Detection Event Bus (a bubus EventBus on its own thread, see raven.event_bus.bus):
 each drone feed's IngestWorker publishes HumanDetected and PipelineStatus events on it, and the
 subscribers here (the alert list, Discord) plus the Detection Log react to them.
 Everything reports back to the GUI thread through Qt signals, which are safe to emit from any thread.
@@ -15,7 +15,7 @@ from PySide6.QtGui import QImage
 
 from raven.backend.config import FeedConfig, RavenConfig, parse_udp_address, stride_for
 from raven.backend.detection_log import event_record
-from raven.backend.events import HumanDetected, PipelineStatus
+from raven.event_bus.events import HumanDetected, PipelineStatus
 
 # how long stopping Discord waits for queued alerts to send
 DISCORD_SHUTDOWN_TIMEOUT_S = 5.0
@@ -260,12 +260,12 @@ class IngestWorker(QThread):
 
 class DiscordAlerts(QObject):
     """
-    Discord alerts for the console: while on, raven.discord_bot.subscriber.DiscordSubscriber receives HumanDetected
-    from the bus with the operator's webhook and cooldown, and sends alerts from its own task on the bus thread,
-    retrying failed sends until they go through.
+    The console's switch for the Alert Notification subsystem (raven.alert_notification): while on, an AlertNotifier
+    receives HumanDetected from the bus with the operator's webhook and cooldown, and its RetryQueue posts alerts
+    from its own task on the bus thread, retrying failed posts until they go through.
 
-    Every alert queued is also written to the outbox (raven.backend.outbox) in the saved frames folder and marked
-    sent once delivered, so alerts that didn't go out before the console closed are sent the next time Discord starts.
+    Every alert queued is first saved in the PendingAlertStore in the saved frames folder and removed once delivered,
+    so alerts that didn't go out before the console closed are sent the next time Discord starts.
     """
     state_changed = Signal(str, str)   # status light color, detail
     log = Signal(str)
@@ -275,103 +275,94 @@ class DiscordAlerts(QObject):
         self._bus = bus
         self._running = False
         # only used on the bus thread
-        self._subscriber = None
-        self._task = None
-        self._outbox = None
-        # outbox ids queued in this launch, so replaying the outbox never queues one twice
-        self._queued: set[str] = set()
+        self._notifier = None
+        self._retry_queue = None
+        self._tasks = []
+        self._store = None
         # bubus has no way to remove a handler, so one handler stays registered and forwards while Discord is on
         bus.on(HumanDetected, self._on_human_detected)
 
     async def _on_human_detected(self, event):
-        subscriber = self._subscriber
-        if subscriber is not None:
-            await subscriber.on_human_detected(event)
+        notifier = self._notifier
+        if notifier is not None:
+            await notifier.on_event(event)
 
     def is_running(self) -> bool:
         return self._running
 
     @staticmethod
-    def outbox_for(config: RavenConfig):
+    def store_for(config: RavenConfig):
+        """
+        The PendingAlertStore in config's saved frames folder, with the alerts an older version left in its JSON
+        Lines outbox there imported once.
+        """
         from pathlib import Path
 
-        from raven.backend.outbox import OUTBOX_NAME, Outbox
+        from raven.alert_notification.geotagger import Geotagger
+        from raven.alert_notification.pending_alert_store import (LEGACY_OUTBOX_NAME, PENDING_ALERTS_NAME,
+                                                                   PendingAlertStore)
 
-        return Outbox(Path(config.output_dir) / OUTBOX_NAME)
+        folder = Path(config.output_dir)
+        store = PendingAlertStore(folder / PENDING_ALERTS_NAME)
+        store.import_outbox(folder / LEGACY_OUTBOX_NAME, Geotagger())
+        return store
 
     def unsent(self) -> int:
         """
         Alerts queued for Discord that haven't been delivered yet (0 before Discord was first started).
         """
-        return len(self._outbox.pending()) if self._outbox is not None else 0
+        return len(self._store.load_all()) if self._store is not None else 0
 
     def start(self, config: RavenConfig):
         if self._running:
             return
-        import discord
-        from raven.backend.events import HumanDetected as Event
-        from raven.discord_bot.subscriber import DiscordSubscriber
+        from raven.alert_notification.alert_formatter import AlertFormatter
+        from raven.alert_notification.alert_notifier import AlertNotifier
+        from raven.alert_notification.duplicate_suppressor import DuplicateSuppressor
+        from raven.alert_notification.geotagger import Geotagger
+        from raven.alert_notification.retry_queue import RetryQueue
+        from raven.alert_notification.webhook_client import DiscordWebhookClient
 
         try:
-            webhook = discord.SyncWebhook.from_url(config.webhook_url)
+            client = DiscordWebhookClient(config.webhook_url)
         except Exception as error:  # a malformed URL
             message = str(error) or type(error).__name__
             self.state_changed.emit("red", message)
             self.log.emit(f"Discord alerts not started: {message}")
             return
+        if self._store is not None:
+            self._store.close()
+        store = self.store_for(config)
+        self._store = store
 
-        outbox = self.outbox_for(config)
-        self._outbox = outbox
-        queued = self._queued
-
-        class OutboxSubscriber(DiscordSubscriber):
-            def queue_alert(self, event):
-                # write it down before queueing it, so a crash right after still leaves it in the outbox;
-                # called only after the cooldown and scene checks, so suppressed alerts never reach the outbox
-                record = event_record(event)
-                outbox.add(record)
-                queued.add(record["id"])
-                super().queue_alert(event)
-
-        def sent(event):
-            outbox.mark_sent(str(event.event_id))
-            people = len(event.bounding_boxes)
-            drone = event.drone or "unnamed drone"
-            when = f"video {event.video_time:.1f} s" if event.video_time is not None else time.strftime(
-                "%H:%M:%S", time.localtime(event.time))
+        def sent(alert):
+            people = len(alert.detections)
+            drone = alert.drone or "unnamed drone"
+            when = f"video {alert.video_time:.1f} s" if alert.video_time is not None else time.strftime(
+                "%H:%M:%S", time.localtime(alert.detected_at))
             self.state_changed.emit("green", "Sending alerts (cooldown per drone)")
             self.log.emit(f"Sent Discord alert for {drone}: {people} person(s) at {when}")
 
-        def failed(event, error):
+        def failed(alert, error):
             self.state_changed.emit("amber", f"Retrying: {error}")
-            self.log.emit(f"Discord alert for {event.drone or 'unnamed drone'} failed ({error}), retrying")
-
-        # alerts from an earlier launch that never went out are sent first, without a cooldown
-        replay = []
-        for record in outbox.pending():
-            if record["id"] in queued:
-                continue
-            try:
-                fields = {key: value for key, value in record.items() if key != "id"}
-                replay.append(Event(event_id=record["id"], **fields))
-            except Exception as error:  # a record the event no longer accepts: drop it rather than block the queue
-                self.log.emit(f"Dropped an unsendable Discord alert from the outbox: {error}")
-                outbox.mark_sent(record["id"])
-                continue
-            queued.add(record["id"])
+            self.log.emit(f"Discord alert for {alert.drone or 'unnamed drone'} failed ({error}), retrying")
 
         def install():
-            self._subscriber = OutboxSubscriber(webhook, cooldown=config.alert_cooldown_s, on_sent=sent, on_error=failed)
-            for event in replay:
-                self._subscriber.alerts.put_nowait(event)
-            self._task = asyncio.get_running_loop().create_task(self._subscriber.deliver_alerts())
+            retry_queue = RetryQueue(store, client, AlertFormatter(), on_sent=sent, on_error=failed)
+            self._retry_queue = retry_queue
+            self._notifier = AlertNotifier(Geotagger(), DuplicateSuppressor(cooldown=config.alert_cooldown_s),
+                                           retry_queue)
+            loop = asyncio.get_running_loop()
+            self._tasks = [loop.create_task(self._notifier.run()), loop.create_task(retry_queue.run())]
+            # alerts from an earlier launch that never went out are sent first, without a cooldown
+            return retry_queue.restore()
 
-        self._bus.call(install)
+        restored = self._bus.call(install)
         self._running = True
         self.state_changed.emit("green", "Sending alerts (cooldown per drone)")
         self.log.emit(f"Discord alerts on (cooldown {config.alert_cooldown_s:g} s per drone)")
-        if replay:
-            self.log.emit(f"Sending {len(replay)} Discord alert(s) left over from earlier")
+        if restored:
+            self.log.emit(f"Sending {restored} Discord alert(s) left over from earlier")
 
     def stop(self, timeout=DISCORD_SHUTDOWN_TIMEOUT_S, wait=False):
         """
@@ -383,20 +374,21 @@ class DiscordAlerts(QObject):
         self._running = False
 
         async def shut_down():
-            subscriber, task = self._subscriber, self._task
+            notifier, retry_queue, tasks = self._notifier, self._retry_queue, self._tasks
             try:
                 await self._bus.event_bus.wait_until_idle(timeout)
-                await asyncio.wait_for(subscriber.alerts.join(), timeout)
             except (TimeoutError, asyncio.TimeoutError):
                 pass
-            unsent = []
-            while not subscriber.alerts.empty():
-                unsent.append(subscriber.alerts.get_nowait())
-            task.cancel()
-            # a new run may have turned Discord back on meanwhile, with its own subscriber
-            if self._subscriber is subscriber:
-                self._subscriber = None
-                self._task = None
+            await notifier.drain(timeout)
+            await retry_queue.drain(timeout)
+            unsent = retry_queue.unsent()
+            for task in tasks:
+                task.cancel()
+            # a new run may have turned Discord back on meanwhile, with its own notifier
+            if self._notifier is notifier:
+                self._notifier = None
+                self._retry_queue = None
+                self._tasks = []
             return unsent
 
         def finished(future):
@@ -405,15 +397,11 @@ class DiscordAlerts(QObject):
             except Exception as error:  # report it instead of losing it in the bus thread
                 self.log.emit(f"Stopping Discord alerts failed: {error}")
                 unsent = []
-            for event in unsent:
-                # it stays in the outbox, so a later start (or launch) sends it
-                self._queued.discard(str(event.event_id))
-                self.log.emit(f"Discord alert not sent yet, kept for later: {event.drone or 'unnamed drone'}, "
-                              f"{event.frame}")
+            for alert in unsent:
+                # it stays in the PendingAlertStore, so a later start (or launch) sends it
+                self.log.emit(f"Discord alert not sent yet, kept for later: {alert.drone or 'unnamed drone'}, "
+                              f"{alert.frame_path}")
             if not self._running:
-                # the alert being retried when Discord stopped isn't in the queue either; it's still in the outbox,
-                # so let a later start send everything left there
-                self._queued.clear()
                 self.state_changed.emit("gray", "Off")
                 self.log.emit("Discord alerts off")
 
@@ -421,7 +409,7 @@ class DiscordAlerts(QObject):
         future.add_done_callback(finished)
         if wait:
             try:
-                future.result(timeout * 2 + 2)
+                future.result(timeout * 3 + 2)
             except Exception:
                 pass
 
@@ -430,12 +418,9 @@ def send_test_alert(webhook_url: str) -> str:
     """
     Post a short test message to the Discord webhook. Raises if it can't be sent.
     """
-    import discord
+    from raven.alert_notification.webhook_client import DiscordWebhookClient
 
-    webhook = discord.SyncWebhook.from_url(webhook_url)
-    webhook.send(embed=discord.Embed(
-        title="RAVEN test alert",
-        description="The operator console can post to this channel.",
-        color=discord.Color.blue(),
-    ))
+    client = DiscordWebhookClient(webhook_url)
+    if not client.send_test_message():
+        raise RuntimeError(client.last_error)
     return "Test alert sent"

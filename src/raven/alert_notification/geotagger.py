@@ -1,6 +1,7 @@
 """
-Geotag Human Detection (FR-08, FR-09): the estimated ground position of a detected person, from the drone's
-position data and where the person is in the frame.
+Geotagger (detailed design Figure 8): Geotag Detection (FR-08, FR-09), included in Post Discord Alert.
+The estimated ground position of a detected person, from the drone's position data and where the person is in
+the frame.
 
 The ground is taken as flat at the drone's take-off height (altitude_agl_m is above ground level). A pixel's
 viewing ray leaves the camera at the camera's depression angle below the horizon, plus or minus where the pixel
@@ -14,6 +15,8 @@ sits in the camera's field of view, and meets the ground at altitude / tan(angle
 
 import math
 
+from raven.alert_notification.alert import GeoLocation, LocationStatus
+
 # the thermal camera's horizontal field of view; the vertical one follows from the frame's aspect ratio.
 # 45 degrees matches a 640 px radiometric camera with a 13 mm lens (e.g. the Zenmuse XT2 the HIT-UAV set used).
 CAMERA_HFOV_DEG = 45.0
@@ -26,10 +29,6 @@ MAX_GROUND_DISTANCE_M = 1500.0
 
 # metres per degree of latitude
 METRES_PER_DEGREE = 111_320.0
-
-ESTIMATED = "estimated"
-APPROXIMATE = "approximate"
-UNAVAILABLE = "unavailable"
 
 _NEEDED = ("altitude_agl_m", "heading_deg", "camera_depression_deg")
 
@@ -80,21 +79,18 @@ def ground_position(telemetry, box_xyxy, frame_width, frame_height, hfov_deg=CAM
     return latitude, longitude
 
 
-def geotag(telemetry, boxes, frame_width, frame_height):
-    """
-    Where the detection is and how it was found: ({"latitude", "longitude"} or None, status), using the
-    most confident person in the frame.
-    Also adds each person's own estimated ground position to their box as "location" (FR-08), when it can be
-    estimated, so the alert subscriber can tell people apart across frames (FR-12).
-    """
-    if not telemetry or not (_number(telemetry.get("latitude")) and _number(telemetry.get("longitude"))):
-        return None, UNAVAILABLE
-    for box in boxes:
-        position = ground_position(telemetry, box["box_xyxy"], frame_width, frame_height)
+class Geotagger:
+    def __init__(self, camera_hfov_deg=CAMERA_HFOV_DEG):
+        self.camera_hfov_deg = camera_hfov_deg
+
+    def locate(self, telemetry, detection, img_w, img_h) -> GeoLocation:
+        """
+        Where one detected person is (FR-08): their estimated ground position, else the drone's own position
+        labelled approximate, else unavailable when the frame has no position data (FR-09).
+        """
+        if not telemetry or not (_number(telemetry.get("latitude")) and _number(telemetry.get("longitude"))):
+            return GeoLocation(None, None, LocationStatus.UNAVAILABLE)
+        position = ground_position(telemetry, detection.box.as_list(), img_w, img_h, self.camera_hfov_deg)
         if position is not None:
-            box["location"] = {"latitude": position[0], "longitude": position[1]}
-    if boxes:
-        best = max(boxes, key=lambda box: box.get("confidence", 0))
-        if "location" in best:
-            return dict(best["location"]), ESTIMATED
-    return {"latitude": telemetry["latitude"], "longitude": telemetry["longitude"]}, APPROXIMATE
+            return GeoLocation(position[0], position[1], LocationStatus.ESTIMATED)
+        return GeoLocation(telemetry["latitude"], telemetry["longitude"], LocationStatus.APPROXIMATE)

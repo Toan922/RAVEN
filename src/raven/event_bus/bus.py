@@ -1,5 +1,6 @@
 """
-Helpers for publishing to RAVEN's Detection Event Bus (a bubus EventBus) from threads other than its event loop.
+The Detection Event Bus (detailed design Figure 7): a bubus EventBus, and ThreadSafeBus, which lets the pipeline's
+worker threads publish to it (bubus only accepts dispatch() from its own event loop thread).
 """
 
 import asyncio
@@ -86,6 +87,19 @@ class BackgroundBus(ThreadSafeBus):
         Register a handler for an event class. Handlers run on the bus thread.
         """
         self.call(self.event_bus.on, event_class, handler)
+
+    def subscribe(self, subscriber, *event_classes):
+        """
+        Register subscriber.on_event for each event class (the class is the topic), and start a QueuedSubscriber's
+        run() task on the bus thread. Returns that task (None for a plain EventSubscriber).
+        """
+        for event_class in event_classes:
+            self.on(event_class, subscriber.on_event)
+        if hasattr(subscriber, "run"):
+            async def start():
+                return asyncio.get_running_loop().create_task(subscriber.run())
+            return self.submit(start()).result()
+        return None
 
     def close(self, timeout=5.0):
         """

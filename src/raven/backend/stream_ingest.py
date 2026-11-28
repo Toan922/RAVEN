@@ -15,9 +15,9 @@ from pathlib import Path
 
 from raven.backend.config import drone_folder
 from raven.backend.detection import MAX_CONSECUTIVE_FAILED_FRAMES, run_model
-from raven.backend.events import HumanDetected, PipelineStatus
+from raven.event_bus.events import HumanDetected, PipelineStatus
 from raven.backend.frame_sampler import sample_frame
-from raven.backend.geotag import geotag
+from raven.pipeline.entities import Detection
 from raven.backend.latency import LatencyTracker
 from raven.backend.vault import write_image
 from raven.backend.telemetry import TelemetryReceiver
@@ -162,17 +162,16 @@ def ingest_stream(stream_url, telemetry_address, model, bus, min_confidence, ana
                 print(f"Failed to save frame {frame_index} to {frame_path}, detection not published", flush=True)
                 continue
 
-            location, location_status = geotag(telemetry_row, results, frame.shape[1], frame.shape[0])
             bus.dispatch(HumanDetected(
-                frame=str(frame_path),
+                frame_path=str(frame_path),
                 frame_index=frame_index,
-                time=frame_time,
+                timestamp=frame_time,
                 telemetry=telemetry_row,
-                bounding_boxes=results,
+                detections=[Detection.from_dict(box) for box in results],
                 drone=drone or "",
                 source=str(stream_url),
-                location=location,
-                location_status=location_status,
+                frame_width=frame.shape[1],
+                frame_height=frame.shape[0],
             ))
             stats["events_published"] += 1
     finally:

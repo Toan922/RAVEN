@@ -44,7 +44,7 @@ def main():
 
     apply_theme(app, system_theme())
 
-    # saved frames, the detection log, the Discord outbox and the accounts are encrypted with a key kept in the
+    # saved frames, the detection log, the unsent Discord alerts and the accounts are encrypted with a key kept in the
     # Windows credential store
     try:
         vault.enable()
