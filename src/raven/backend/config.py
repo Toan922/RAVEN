@@ -179,7 +179,7 @@ class RavenConfig:
     session: SearchSession = field(default_factory=SearchSession)
 
     # detection
-    min_confidence: float = 0.7
+    min_confidence: float = 0.5
 
     # frames analysed per second of video, between MIN_ANALYSIS_FPS and MAX_ANALYSIS_FPS
     analysis_fps: float = 1.0
