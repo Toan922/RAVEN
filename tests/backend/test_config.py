@@ -22,7 +22,7 @@ def test_old_presets_fall_back_to_one_fps_and_keep_session():
     config = RavenConfig.from_dict({"frame_stride": 5, "session": {"name": "Cedar", "area": "B2", "created": 5}})
     assert config.analysis_fps == 1.0
     assert (config.session.name, config.session.area, config.session.created) == ("Cedar", "B2", 5.0)
-    assert RavenConfig().min_confidence == 0.7
+    assert RavenConfig().min_confidence == 0.5
 
 
 def test_udp_addresses_and_port_clashes():
