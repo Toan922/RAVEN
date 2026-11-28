@@ -2,7 +2,7 @@
 Local operator accounts for the console: who can sign in, and what their role lets them do.
 
 Passwords are stored only as Argon2id hashes. The accounts file sits in the data folder and is encrypted like
-everything else there (raven.backend.vault). Five wrong passwords in a row lock that account for a minute.
+everything else there (raven.console.vault). Five wrong passwords in a row lock that account for a minute.
 """
 
 import json
@@ -11,8 +11,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from raven.backend import vault
-from raven.backend.config import ROOT_DIR
+from raven.console import vault
+from raven.console.config import ROOT_DIR
 
 USERS_PATH = ROOT_DIR / "runs" / "accounts.dat"
 
@@ -219,3 +219,25 @@ class UserStore:
                 user.locked_until = 0.0
                 self._save()
             return user
+
+
+class OperatorAuthenticator:
+    """
+    Checks an operator's credentials before the console opens (detailed design Figure 5, NFR-01). Backed by
+    UserStore: several accounts with roles, passwords kept only as Argon2id hashes, see docs/conflict.md.
+    """
+
+    def __init__(self, store: UserStore):
+        self.store = store
+        # the account that signed in last, and why the last attempt failed
+        self.user = None
+        self.last_error = ""
+
+    def authenticate(self, username: str, password: str) -> bool:
+        try:
+            self.user = self.store.authenticate(username, password)
+        except AuthError as error:
+            self.user, self.last_error = None, str(error)
+            return False
+        self.last_error = ""
+        return True

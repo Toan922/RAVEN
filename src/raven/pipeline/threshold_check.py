@@ -6,7 +6,7 @@ on the Detection Event Bus, which triggers Post Discord Alert.
 
 from pathlib import Path
 
-from raven.backend.vault import write_image
+from raven.console.vault import write_image
 from raven.event_bus.events import HumanDetected
 from raven.pipeline.filter import Filter
 

@@ -51,7 +51,7 @@ class AlertFormatter:
     @staticmethod
     def render_boxes(alert):
         """The saved frame with a red box around each person. Frames saved encrypted are decrypted in memory."""
-        from raven.backend.vault import read_bytes
+        from raven.console.vault import read_bytes
 
         image = Image.open(io.BytesIO(read_bytes(alert.frame_path))).convert("RGB")
         draw = ImageDraw.Draw(image)

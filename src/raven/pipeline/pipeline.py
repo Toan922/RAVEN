@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from raven.backend.config import drone_folder, parse_udp_address, stride_for
+from raven.console.config import drone_folder, parse_udp_address, stride_for
 from raven.pipeline.frame_sampler import FrameSampler
 from raven.pipeline.human_detector import DetectionModel, HumanDetector
 from raven.pipeline.telemetry import CsvTelemetry, TelemetryReceiver, load_telemetry
@@ -24,7 +24,7 @@ from raven.pipeline.video_ingestion import VideoIngestion, is_stream
 class Pipeline:
     def __init__(self, config, feed, bus, model=None, telemetry_rows=None, on_progress=None, on_frame=None):
         """
-        config: the session's RavenConfig; feed: the FeedConfig of the drone this pipeline runs.
+        config: the session's SessionConfig; feed: the FeedConfig of the drone this pipeline runs.
         bus: a ThreadSafeBus. model: a DetectionModel (None loads config.model_path).
         telemetry_rows: a recorded video's telemetry from load_telemetry, if already loaded.
 

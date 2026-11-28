@@ -3,7 +3,7 @@ Operator profile: the button at the right end of the header and the panel it ope
 the drones they're operating (state, battery, flight time; only for roles that fly drones, since reviewers and
 viewers watch every feed) and their account details, partly hidden.
 
-The details come from the signed-in account (raven.backend.accounts); set_user switches them when someone else
+The details come from the signed-in account (raven.console.accounts); set_user switches them when someone else
 signs in.
 """
 import time
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from raven.backend.accounts import RUN_FEEDS
+from raven.console.accounts import RUN_FEEDS
 from raven.gui.alerts import drone_colors
 from raven.gui.alerts_panel import drone_icon
 from raven.gui.theme import THEMES, themed_icon

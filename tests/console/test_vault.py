@@ -1,10 +1,10 @@
-"""backend/vault.py: encryption at rest for frames, the detection log and unsent alerts (NFR-02)."""
+"""console/vault.py: encryption at rest for frames, the detection log and unsent alerts (NFR-02)."""
 import json
 
 import numpy as np
 import pytest
 
-from raven.backend import vault
+from raven.console import vault
 from raven.detection_log.repository import DetectionRepository
 from raven.alert_notification.alert import Alert
 from raven.alert_notification.geotagger import Geotagger

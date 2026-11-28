@@ -1,7 +1,8 @@
-"""backend/config.py: console settings, sampling rate and feed checks (FR-02, FR-05)."""
+"""console/config.py: SessionConfig, SearchSession and SessionState, and the feed checks (FR-01, FR-05)."""
 import pytest
 
-from raven.backend.config import FeedConfig, RavenConfig, parse_udp_address, port_clashes, stride_for
+from raven.console.config import (FeedConfig, SearchSession, SessionConfig, SessionState, parse_udp_address,
+                                 port_clashes, stride_for)
 
 
 def test_stride_from_analysis_fps():
@@ -12,17 +13,17 @@ def test_stride_from_analysis_fps():
     assert stride_for(0, 1) == 1      # streams that don't report a frame rate
 
 
-def test_analysis_fps_must_be_one_to_two():
-    assert any("Analysis rate" in p for p in RavenConfig(analysis_fps=3).problems())
-    assert any("Analysis rate" in p for p in RavenConfig(analysis_fps=0.5).problems())
-    assert not any("Analysis rate" in p for p in RavenConfig(analysis_fps=1.5).problems())
+def test_session_id_follows_the_creation_time_and_states_match_the_design():
+    assert SearchSession().session_id == ""
+    assert SearchSession(created=1700000000.25).session_id == "1700000000250"
+    assert [state.name for state in SessionState] == ["CONFIGURED", "READY", "INGESTING", "PAUSED", "STOPPED"]
 
 
 def test_old_presets_fall_back_to_one_fps_and_keep_session():
-    config = RavenConfig.from_dict({"frame_stride": 5, "session": {"name": "Cedar", "area": "B2", "created": 5}})
+    config = SessionConfig.from_dict({"frame_stride": 5, "session": {"name": "Cedar", "area": "B2", "created": 5}})
     assert config.analysis_fps == 1.0
     assert (config.session.name, config.session.area, config.session.created) == ("Cedar", "B2", 5.0)
-    assert RavenConfig().min_confidence == 0.5
+    assert SessionConfig().min_confidence == 0.5
 
 
 def test_udp_addresses_and_port_clashes():

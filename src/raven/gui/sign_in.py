@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from raven.backend.accounts import MIN_PASSWORD_LENGTH, ROLES, RUN_FEEDS, AuthError, User, UserStore
+from raven.console.accounts import (MIN_PASSWORD_LENGTH, ROLES, RUN_FEEDS, AuthError, OperatorAuthenticator, User,
+                                   UserStore)
 
 # lock the console after this many minutes without mouse or keyboard input
 IDLE_LOCK_MINUTES = 10
@@ -142,7 +143,10 @@ class SignInForm(QFrame):
                     return
                 user = self.store.create(username, self.name_edit.text(), "admin", password)
             else:
-                user = self.store.authenticate(username, password)
+                authenticator = OperatorAuthenticator(self.store)
+                if not authenticator.authenticate(username, password):
+                    raise AuthError(authenticator.last_error)
+                user = authenticator.user
         except AuthError as error:
             self._fail(str(error))
             return

@@ -3,7 +3,7 @@ import pytest
 
 pytest.importorskip("PySide6.QtWebEngineWidgets")   # skip (not fail) the console tests without PySide6
 
-from raven.backend.accounts import User  # noqa: E402
+from raven.console.accounts import User  # noqa: E402
 
 
 

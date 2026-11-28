@@ -1,7 +1,7 @@
-"""backend/accounts.py: operator accounts, roles and sign-in lockout (NFR-01)."""
+"""console/accounts.py: operator accounts, roles and sign-in lockout (NFR-01)."""
 import pytest
 
-from raven.backend.accounts import AuthError, UserStore, check_password
+from raven.console.accounts import AuthError, OperatorAuthenticator, UserStore, check_password
 
 
 def test_accounts_roles_and_lockout(tmp_path):
@@ -31,3 +31,12 @@ def test_password_rules():
     assert check_password("short1") is not None
     assert check_password("lettersonly") is not None
     assert check_password("letters-and-1") is None
+
+
+def test_operator_authenticator_answers_yes_or_no(tmp_path):
+    store = UserStore(tmp_path / "accounts.dat")
+    store.create("ada", "Ada", "admin", "correct-horse-1")
+    authenticator = OperatorAuthenticator(store)
+    assert authenticator.authenticate("ada", "correct-horse-1") and authenticator.user.name == "Ada"
+    assert not authenticator.authenticate("ada", "wrong-horse-1")
+    assert authenticator.user is None and "Wrong" in authenticator.last_error

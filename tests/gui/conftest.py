@@ -10,7 +10,7 @@ pytest.importorskip("PySide6.QtWebEngineWidgets")
 from PySide6.QtCore import QSettings  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from raven.backend.accounts import User, UserStore  # noqa: E402
+from raven.console.accounts import User, UserStore  # noqa: E402
 
 
 @pytest.fixture(scope="module")

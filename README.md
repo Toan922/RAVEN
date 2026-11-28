@@ -123,15 +123,20 @@ To install a release on the ground computer, download its source zip from GitHub
 ## Layout
 
 ```
-src/raven/
-  backend/        frame sampling, live telemetry, detection, events, event bus helpers,
-                  detection log, file ingest and settings for the operator console
-  sim/            simulated drone ground station (video + telemetry)
-  data_pipeline/  dataset cleaning, splitting, integrity checks
-  discord_bot/    alert formatting and Discord delivery
-  gui/            operator console (PySide6)
-  videos/         builds demo videos from dataset frames
-tests/            tests
+src/raven/        one package per subsystem of the architecture and detailed design (docs/)
+  pipeline/            Ingestion & Processing Pipeline: VideoIngestion -> FrameSampler -> HumanDetector
+                       -> ThresholdCheck, chained by Pipeline; TelemetryReceiver, DetectionModel, entities
+  event_bus/           Detection Event Bus: HumanDetected / PipelineStatus, ThreadSafeBus, QueuedSubscriber
+  alert_notification/  Alert Notification: AlertNotifier, Geotagger, DuplicateSuppressor, RetryQueue,
+                       AlertFormatter, DiscordWebhookClient, PendingAlertStore (SQLite)
+  detection_log/       Detection Log: DetectionLogger, DetectionRepository (SQLite)
+  console/             Operator Console logic: SessionConfig, ConfigValidator, ConfigStore, SessionManager,
+                       OperatorAuthenticator and accounts, encryption at rest (vault)
+  gui/                 Operator Console window (PySide6): python -m raven.gui
+  sim/                 simulated drone ground station (video + telemetry)
+  data_pipeline/       dataset cleaning, splitting, integrity checks
+  videos/              builds demo videos from dataset frames
+tests/            mirrors src/raven/, one test file per module
 ```
 
 ## Operator console (`src/raven/gui/`)

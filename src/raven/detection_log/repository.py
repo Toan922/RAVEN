@@ -5,7 +5,7 @@ FR-14.1), and so the console can show the alerts of earlier runs again after a r
 
 The design's columns are kept for what is safe to store in the clear (ids, times, counts, scores, statuses). The
 frame path, the drone's coordinates, the status message and the full detection are kept in an encrypted payload
-column when the console turned encryption on (raven.backend.vault, NFR-02), see docs/conflict.md.
+column when the console turned encryption on (raven.console.vault, NFR-02), see docs/conflict.md.
 """
 
 import json
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from raven.alert_notification.alert import LocationStatus
 from raven.alert_notification.geotagger import Geotagger
-from raven.backend import vault
+from raven.console import vault
 
 # the JSON Lines log older versions kept in the same folder, imported once (see import_jsonl)
 LEGACY_DETECTION_LOG_NAME = "detections.jsonl"

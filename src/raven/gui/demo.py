@@ -15,7 +15,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from raven.backend.config import ROOT_DIR, FeedConfig, RavenConfig
+from raven.console.config import ROOT_DIR, FeedConfig, SessionConfig
 
 DEMO_DIR = ROOT_DIR / "runs" / "demo"
 DETECTOR_NOTE = DEMO_DIR / "simulated_detector.txt"
@@ -211,8 +211,8 @@ class DemoBackend:
     def start(self):
         ensure_demo_files()
 
-    def config(self) -> RavenConfig:
-        return RavenConfig(
+    def config(self) -> SessionConfig:
+        return SessionConfig(
             feeds=[FeedConfig(name=f["name"], source=str(video_path(f)), telemetry_path=str(telemetry_path(f)))
                    for f in FLIGHTS],
             model_path=str(DETECTOR_NOTE),

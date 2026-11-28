@@ -4,7 +4,7 @@ Discord accepts it, so alerts still waiting when the console closes (or crashes)
 (FR-11.2, NFR-09).
 
 A local SQLite file. Each alert is stored as its JSON, encrypted when the console turned encryption on
-(raven.backend.vault), so coordinates and frame paths aren't readable on disk (NFR-02).
+(raven.console.vault), so coordinates and frame paths aren't readable on disk (NFR-02).
 """
 
 import json
@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 
 from raven.alert_notification.alert import Alert
-from raven.backend import vault
+from raven.console import vault
 
 PENDING_ALERTS_NAME = "pending_alerts.db"
 

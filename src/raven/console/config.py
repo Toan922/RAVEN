@@ -1,9 +1,12 @@
 """
-Operator settings for a RAVEN run, shared by the GUI, presets and the command line.
+Session configuration entities of the Operator Console (detailed design Figure 5): SessionConfig (the operator's
+settings for a run, FR-01), SearchSession (the search it belongs to) and SessionState. Shared by the GUI, presets
+and the command line. Values are checked by ConfigValidator (FR-02) and saved by ConfigStore (FR-03).
 """
 import json
 import re
 from dataclasses import dataclass, asdict, field, fields
+from enum import Enum
 from pathlib import Path
 
 # get the root directory of the project
@@ -145,6 +148,15 @@ def port_clashes(feeds: list[FeedConfig]) -> list[str]:
             for port, names in users.items() if len(names) > 1]
 
 
+class SessionState(str, Enum):
+    """Where a search session is (detailed design Figure 5)."""
+    CONFIGURED = "configured"   # settings entered, not validated yet (or invalid)
+    READY = "ready"             # validated and saved: ready for footage
+    INGESTING = "ingesting"     # the feeds are running
+    PAUSED = "paused"           # a feed is interrupted and waiting to resume (FR-13.2)
+    STOPPED = "stopped"         # the feeds were stopped or finished
+
+
 @dataclass
 class SearchSession:
     """
@@ -176,7 +188,7 @@ class SearchSession:
 
 
 @dataclass
-class RavenConfig:
+class SessionConfig:
     # up to MAX_FEEDS drone feeds; confidence, sample rate and everything below are shared by all of them
     feeds: list = field(default_factory=lambda: [FeedConfig()])
 
@@ -212,7 +224,7 @@ class RavenConfig:
         return data
 
     @classmethod
-    def from_dict(cls, data: dict) -> "RavenConfig":
+    def from_dict(cls, data: dict) -> "SessionConfig":
         """
         Build a config from a dict, ignoring unknown keys and keeping defaults for missing ones.
         Values are converted to each field's type so a preset with "5" still gives an int.
@@ -247,7 +259,7 @@ class RavenConfig:
         Path(path).write_text(json.dumps(self.to_dict(), indent=2))
 
     @classmethod
-    def load(cls, path) -> "RavenConfig":
+    def load(cls, path) -> "SessionConfig":
         """
         Load the settings from a JSON preset file.
         """
@@ -255,7 +267,8 @@ class RavenConfig:
 
     def problems(self) -> list[str]:
         """
-        Return a list of readable problems that would stop a run, empty if the settings are usable.
+        Readable problems with the feeds, connection details, model and Discord settings that would stop a run,
+        empty if they're usable. The threshold and frame rate are checked by ConfigValidator.
         """
         problems = []
         enabled = self.enabled_feeds()
@@ -274,11 +287,6 @@ class RavenConfig:
             problems.append(f"At most {MAX_FEEDS} feeds can run at once.")
         if not Path(self.model_path).is_file():
             problems.append(f"Model weights not found: {self.model_path}")
-        if not 0 < self.min_confidence < 1:
-            problems.append("Confidence threshold must be between 0 and 1.")
-        if not MIN_ANALYSIS_FPS <= self.analysis_fps <= MAX_ANALYSIS_FPS:
-            problems.append(f"Analysis rate must be between {MIN_ANALYSIS_FPS:g} and {MAX_ANALYSIS_FPS:g} "
-                            "frames per second.")
         if self.discord_enabled and not self.webhook_url.strip():
             problems.append("Discord alerts are on but no webhook URL is set.")
         return problems

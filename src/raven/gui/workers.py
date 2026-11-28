@@ -13,7 +13,7 @@ import time
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtGui import QImage
 
-from raven.backend.config import FeedConfig, RavenConfig, stride_for
+from raven.console.config import FeedConfig, SessionConfig, stride_for
 from raven.detection_log.repository import event_record
 from raven.event_bus.events import HumanDetected, PipelineStatus
 
@@ -104,7 +104,7 @@ class IngestWorker(QThread):
     log = Signal(str)
     failed = Signal(str, str)             # drone, message
 
-    def __init__(self, config: RavenConfig, feed: FeedConfig, bus, model_factory=None, parent=None):
+    def __init__(self, config: SessionConfig, feed: FeedConfig, bus, model_factory=None, parent=None):
         """
         bus: the console's event bus (a ThreadSafeBus, so this thread can publish to it).
         model_factory(model_path) returns something called like ultralytics.YOLO (demo mode's simulated detector);
@@ -266,7 +266,7 @@ class DiscordAlerts(QObject):
         return self._running
 
     @staticmethod
-    def store_for(config: RavenConfig):
+    def store_for(config: SessionConfig):
         """
         The PendingAlertStore in config's saved frames folder, with the alerts an older version left in its JSON
         Lines outbox there imported once.
@@ -288,7 +288,7 @@ class DiscordAlerts(QObject):
         """
         return len(self._store.load_all()) if self._store is not None else 0
 
-    def start(self, config: RavenConfig):
+    def start(self, config: SessionConfig):
         if self._running:
             return
         from raven.alert_notification.alert_formatter import AlertFormatter

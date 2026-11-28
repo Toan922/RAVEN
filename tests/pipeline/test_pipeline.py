@@ -1,7 +1,7 @@
 """pipeline/pipeline.py: VideoIngestion -> FrameSampler -> HumanDetector -> ThresholdCheck (Figures 6, 11)."""
 from fakes import FakeYolo, RecordingBus, write_video
 
-from raven.backend.config import FeedConfig, RavenConfig, SearchSession, drone_folder
+from raven.console.config import FeedConfig, SessionConfig, SearchSession, drone_folder
 from raven.event_bus.events import HumanDetected, PipelineStatus
 from raven.pipeline.frame_sampler import FrameSampler
 from raven.pipeline.human_detector import DetectionModel, HumanDetector
@@ -15,7 +15,7 @@ def setup(tmp_path, frames=30, **config):
     csv.write_text("t,latitude,longitude\n0,1.0,2.0\n")
     feed = FeedConfig(name="Drone 1", source=str(video), telemetry_path=str(csv))
     session = SearchSession(name="Cedar", created=1700000000.5)
-    return RavenConfig(feeds=[feed], session=session, output_dir=str(tmp_path / "out"), **config), feed
+    return SessionConfig(feeds=[feed], session=session, output_dir=str(tmp_path / "out"), **config), feed
 
 
 def test_sampled_frames_with_people_are_published(tmp_path):

@@ -13,8 +13,8 @@ from PySide6.QtWidgets import (
     QLineEdit, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
-from raven.backend.config import (
-    DETECTION_LOG_NAME, MAX_ANALYSIS_FPS, MAX_FEEDS, MIN_ANALYSIS_FPS, ROOT_DIR, FeedConfig, RavenConfig,
+from raven.console.config import (
+    DETECTION_LOG_NAME, MAX_ANALYSIS_FPS, MAX_FEEDS, MIN_ANALYSIS_FPS, ROOT_DIR, FeedConfig, SessionConfig,
     SearchSession, is_udp_address, parse_udp_address, stride_for,
 )
 from raven.gui.alerts import drone_colors
@@ -327,7 +327,7 @@ class FeedEditor(QFrame):
 
 
 class SettingsTab(QWidget):
-    config_changed = Signal(object)        # RavenConfig
+    config_changed = Signal(object)        # SessionConfig
     source_probed = Signal(str, str, dict)  # drone name, source, {"width", "height", "fps", "frame_count"}
     save_requested = Signal()
     log_toggle_requested = Signal()
@@ -337,7 +337,7 @@ class SettingsTab(QWidget):
     session_edited = Signal()               # the search session's name or area was edited (Manage tab)
     log = Signal(str)
 
-    def __init__(self, config: RavenConfig, demo: bool = False, parent=None):
+    def __init__(self, config: SessionConfig, demo: bool = False, parent=None):
         """
         demo: Discord alerts are optional in demo mode; in normal mode they are required (FR-08).
         """
@@ -715,8 +715,8 @@ class SettingsTab(QWidget):
 
     # ------------------------------------------------------------------ config in / out
 
-    def config(self) -> RavenConfig:
-        return RavenConfig(
+    def config(self) -> SessionConfig:
+        return SessionConfig(
             feeds=[editor.feed() for editor in self.feed_editors],
             session=SearchSession(name=self.session_name_edit.text().strip(),
                                   area=self.session_area_edit.text().strip(), created=self._session_created),
@@ -727,10 +727,10 @@ class SettingsTab(QWidget):
             alert_cooldown_s=self.cooldown_spin.value(),
             discord_enabled=self.discord_check.isChecked() or not self._demo,
             webhook_url=self.webhook_edit.text().strip(),
-            output_dir=self.output_edit.text().strip() or RavenConfig.output_dir,
+            output_dir=self.output_edit.text().strip() or SessionConfig.output_dir,
         )
 
-    def set_config(self, config: RavenConfig):
+    def set_config(self, config: SessionConfig):
         """
         Fill every field from a config, then announce the change once.
         """
@@ -889,7 +889,7 @@ class SettingsTab(QWidget):
         if not path:
             return
         try:
-            loaded = RavenConfig.load(path)
+            loaded = SessionConfig.load(path)
         except Exception as error:  # bad JSON or wrong value types
             QMessageBox.warning(self, "Load preset", f"Could not load {path}:\n{error}")
             return
@@ -906,7 +906,7 @@ class SettingsTab(QWidget):
             self.log.emit(f"Saved preset {path} (the webhook is not saved in presets)")
 
     def _restore_defaults(self):
-        defaults = RavenConfig(webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", ""))
+        defaults = SessionConfig(webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", ""))
         self.set_config(defaults)
         self.log.emit("Restored default settings (shortcuts have their own reset)")
 

@@ -6,13 +6,13 @@ Entry point for the RAVEN operator console.
 
 Needs RAVEN installed (pip install -e . from the repo root) so the raven package can be imported.
 
-The console encrypts its data folder (raven.backend.vault) and asks for a sign-in before it opens; the first
+The console encrypts its data folder (raven.console.vault) and asks for a sign-in before it opens; the first
 launch creates the administrator account.
 """
 import argparse
 import sys
 
-from raven.backend.config import ROOT_DIR
+from raven.console.config import ROOT_DIR
 
 
 def main():
@@ -37,8 +37,8 @@ def main():
 
     from PySide6.QtWidgets import QDialog, QMessageBox
 
-    from raven.backend import vault
-    from raven.backend.accounts import UserStore
+    from raven.console import vault
+    from raven.console.accounts import UserStore
     from raven.gui.sign_in import SignInDialog
     from raven.gui.theme import apply_theme, system_theme
 

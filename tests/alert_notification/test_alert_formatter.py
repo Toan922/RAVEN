@@ -3,7 +3,7 @@ import numpy as np
 
 from raven.alert_notification.alert import Alert, GeoLocation, LocationStatus
 from raven.alert_notification.alert_formatter import AlertFormatter, alert_people
-from raven.backend import vault
+from raven.console import vault
 from raven.pipeline.entities import Detection
 
 DRONE = {"latitude": 32.0, "longitude": -96.0}

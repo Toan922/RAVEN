@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+from raven.console import vault
 from raven.event_bus.events import HumanDetected
 from raven.pipeline.entities import Detection
 
@@ -21,3 +22,11 @@ def make_event():
         fields.update(extra)
         return HumanDetected(**fields)
     return make
+
+
+@pytest.fixture(autouse=True)
+def no_encryption():
+    # encryption is a module-wide switch: every test starts and ends with it off
+    vault.disable()
+    yield
+    vault.disable()
