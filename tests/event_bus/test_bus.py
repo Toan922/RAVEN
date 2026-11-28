@@ -27,6 +27,6 @@ def test_a_worker_thread_publishes_and_a_queued_subscriber_receives_in_order():
     thread = threading.Thread(target=worker)
     thread.start()
     thread.join()
-    assert bus.submit(collector.drain(2.0)).result(3)  # handled on the bus thread
-    bus.close()
+    bus.close()                                        # handles what's still queued, then stops the subscriber
     assert collector.statuses == ["feed_missing", "feed_resumed"]
+    assert bus._subscribers == []

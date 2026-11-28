@@ -17,7 +17,7 @@ DEFAULT_OUTPUT_DIR = ROOT_DIR / "runs" / "ingest"
 
 # every HumanDetected event is appended to this file in the saved frames folder, so the console can show
 # earlier alerts again after a restart
-DETECTION_LOG_NAME = "detections.jsonl"
+DETECTION_LOG_NAME = "detections.db"
 
 # settings that are secrets and never written to presets
 SECRET_FIELDS = {"webhook_url"}

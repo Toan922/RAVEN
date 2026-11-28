@@ -18,8 +18,9 @@ from PySide6.QtWidgets import (
 from raven.backend import accounts as acl
 from raven.event_bus.bus import BackgroundBus
 from raven.backend.config import RavenConfig, SearchSession
-from raven.backend.detection_log import DetectionLog, read_log
-from raven.event_bus.events import HumanDetected
+from raven.detection_log.logger import DetectionLogger
+from raven.detection_log.repository import LEGACY_DETECTION_LOG_NAME, DetectionRepository
+from raven.event_bus.events import HumanDetected, PipelineStatus
 from raven.gui.alerts import AlertModel, drone_colors
 from raven.gui.alerts_panel import STRIP_WIDTH, AlertsSidebar
 from raven.gui.feed_tab import FeedTab
@@ -92,9 +93,10 @@ class MainWindow(QMainWindow):
 
         # the event bus and its subscribers; the detection log's file follows the saved frames folder
         self.bus = BackgroundBus()
-        self.detection_log = DetectionLog(config.detection_log_path())
+        # the Detection Log records every detection and pipeline status; its database is opened by _load_history
+        self.detection_log = DetectionLogger()
         self._log_path = None
-        self.bus.on(HumanDetected, self.detection_log.on_human_detected)
+        self.bus.subscribe(self.detection_log, HumanDetected, PipelineStatus)
         self.alert_feed = AlertFeed(self.bus, self)
         self.discord = DiscordAlerts(self.bus, self)
         self._sidebar_width = int(self.store.value("sidebar_width", DEFAULT_SIDEBAR_WIDTH))
@@ -504,15 +506,20 @@ class MainWindow(QMainWindow):
             # a different folder holds different alerts
             self._clear_view()
         self._log_path = path
-        self.detection_log.path = path
 
         try:
-            records, skipped = read_log(path)
-        except OSError as error:
+            repository = DetectionRepository(path)
+            imported = repository.import_jsonl(path.with_name(LEGACY_DETECTION_LOG_NAME))
+            records, skipped = repository.load_records()
+        except Exception as error:  # an unreadable folder or database (OSError, sqlite3.Error)
             self.log(f"Could not read the detection log {path}: {error}")
             return
+        # switched on the bus thread, between two events the logger handles
+        self.bus.call(self.detection_log.set_repository, repository)
+        if imported:
+            self.log(f"Imported {imported} alert(s) from the old detection log ({LEGACY_DETECTION_LOG_NAME})")
         if skipped:
-            self.log(f"Skipped {skipped} unreadable line(s) in {path}")
+            self.log(f"Skipped {skipped} unreadable record(s) in {path}")
         if records:
             self._on_events([(record["id"], record) for record in records])
 
@@ -1044,7 +1051,10 @@ class MainWindow(QMainWindow):
             worker.wait(5000)
         # the feeds' last events still reach the subscribers, and queued Discord alerts get a few seconds to send
         self.discord.stop(wait=True)
+        # the Detection Log writes what's still queued before the bus stops (close() drains it)
         self.bus.close()
+        if self.detection_log.repository is not None:
+            self.detection_log.repository.close()
         self.settings_tab.wait_for_jobs()
         self.feed_tab.shutdown()
 

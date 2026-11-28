@@ -44,6 +44,8 @@ class BackgroundBus(ThreadSafeBus):
             return EventBus(name=name, parallel_handlers=True)
 
         self.event_bus = self.submit(create()).result()
+        # (subscriber, run() task) for every QueuedSubscriber started by subscribe(), stopped by close()
+        self._subscribers = []
 
     def dispatch(self, event, timeout=30.0):
         """
@@ -97,7 +99,9 @@ class BackgroundBus(ThreadSafeBus):
             self.on(event_class, subscriber.on_event)
         if hasattr(subscriber, "run"):
             async def start():
-                return asyncio.get_running_loop().create_task(subscriber.run())
+                task = asyncio.get_running_loop().create_task(subscriber.run())
+                self._subscribers.append((subscriber, task))
+                return task
             return self.submit(start()).result()
         return None
 
@@ -110,6 +114,12 @@ class BackgroundBus(ThreadSafeBus):
                 await asyncio.wait_for(self.event_bus.wait_until_idle(), timeout)
             except (TimeoutError, asyncio.TimeoutError):
                 pass
+            # queued subscribers handle what's still on their queues, then stop
+            for subscriber, task in self._subscribers:
+                await subscriber.drain(timeout)
+                task.cancel()
+            await asyncio.gather(*(task for _, task in self._subscribers), return_exceptions=True)
+            self._subscribers = []
             # clear frees the bus's name, so a later bus in the same process can reuse it
             await self.event_bus.stop(clear=True)
 

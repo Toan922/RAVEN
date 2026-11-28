@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtGui import QImage
 
 from raven.backend.config import FeedConfig, RavenConfig, stride_for
-from raven.backend.detection_log import event_record
+from raven.detection_log.repository import event_record
 from raven.event_bus.events import HumanDetected, PipelineStatus
 
 # how long stopping Discord waits for queued alerts to send

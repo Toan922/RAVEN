@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from raven.backend import vault
-from raven.backend.detection_log import DetectionLog, read_log
+from raven.detection_log.repository import DetectionRepository
 from raven.alert_notification.alert import Alert
 from raven.alert_notification.geotagger import Geotagger
 from raven.alert_notification.pending_alert_store import PendingAlertStore
@@ -21,10 +21,12 @@ def test_vault_encrypts_frames_logs_and_unsent_alerts(tmp_path, make_event):
     assert path.read_bytes().startswith(vault.TOKEN_PREFIX)
     assert vault.read_image(path).shape == (48, 64, 3)
 
-    log = DetectionLog(tmp_path / "detections.jsonl")
-    log.on_human_detected(make_event(frame_path=str(path)))
-    assert (tmp_path / "detections.jsonl").read_text().startswith("gAAAAA")
-    records, skipped = read_log(tmp_path / "detections.jsonl")
+    log = DetectionRepository(tmp_path / "detections.db")
+    log.save_detection(make_event(frame_path=str(path), telemetry={"latitude": 32.123, "longitude": -96.5}))
+    log.close()
+    raw = (tmp_path / "detections.db").read_bytes()
+    assert b"32.123" not in raw and str(path).encode() not in raw         # coordinates and paths aren't readable
+    records, skipped = DetectionRepository(tmp_path / "detections.db").load_records()
     assert len(records) == 1 and skipped == 0
 
     store = PendingAlertStore(tmp_path / "pending.db")
@@ -39,9 +41,10 @@ def test_vault_still_reads_plain_files_and_refuses_another_key(tmp_path):
     from cryptography.fernet import Fernet
 
     plain = tmp_path / "old.jsonl"
-    plain.write_text(json.dumps({"id": "1", "frame": "x.jpg"}) + "\n")
+    plain.write_text(json.dumps({"id": "1", "frame": "x.jpg", "time": 5.0}) + "\n")
     vault.enable(Fernet.generate_key())
-    assert len(read_log(plain)[0]) == 1            # written before encryption was turned on
+    # an old log written before encryption was turned on
+    assert DetectionRepository(tmp_path / "detections.db").import_jsonl(plain) == 1
     secret = tmp_path / "secret.bin"
     vault.write_bytes(secret, b"hello")
     vault.enable(Fernet.generate_key())
