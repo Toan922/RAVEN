@@ -92,7 +92,7 @@ class _Result:
 class SimulatedDetector:
     """
     Stands in for ultralytics.YOLO: called with a frame, returns [result] where result.boxes has .xyxy and .conf,
-    which is all raven.backend.detection.run_model uses.
+    which is all raven.pipeline.human_detector.DetectionModel.predict uses.
     """
 
     def __init__(self):

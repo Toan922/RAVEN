@@ -1,5 +1,5 @@
 """
-Detection latency for the operator console (NFR-01): how long the model takes per frame, as the 90th percentile
+Detection latency (NFR-04): how long the model takes per frame, as the 90th percentile
 of the most recent frames, so one slow frame doesn't raise a warning but a steady slowdown does.
 """
 

@@ -216,7 +216,7 @@ class FeedEditor(QFrame):
         if not source:
             self.source_status.setText("✗ No source set.")
             return
-        from raven.backend.file_ingest import probe_source
+        from raven.pipeline.video_ingestion import probe_source
 
         self.test_button.setEnabled(False)
         self.source_status.setText("Opening source…")
@@ -270,7 +270,7 @@ class FeedEditor(QFrame):
         Listen on the feed's udp:// port for one telemetry message, so the operator knows the ground station is
         sending before pressing Start.
         """
-        from raven.backend.telemetry import listen_once
+        from raven.pipeline.telemetry import listen_once
 
         link = self.telemetry_edit.text().strip()
         try:
@@ -301,7 +301,7 @@ class FeedEditor(QFrame):
         Validate the telemetry CSV right away using the same loader ingest uses. A udp:// link is only
         checked for its form here; Test telemetry listens for a message.
         """
-        from raven.backend.file_ingest import load_telemetry
+        from raven.pipeline.telemetry import load_telemetry
 
         path = self.telemetry_edit.text().strip()
         self._update_telemetry_button()

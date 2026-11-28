@@ -769,7 +769,7 @@ class MainWindow(QMainWindow):
         problems = self.start_blockers(config)
         if not problems:
             # every recorded video has to decode before the run starts (FR-04.2); streams are checked as they run
-            from raven.backend.file_ingest import check_decodes
+            from raven.pipeline.video_ingestion import check_decodes
 
             for feed in config.enabled_feeds():
                 if "://" in feed.source:

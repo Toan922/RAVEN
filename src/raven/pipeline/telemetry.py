@@ -1,9 +1,13 @@
 """
-Drone telemetry for geotagging detections (FR-06).
-TelemetryReceiver listens for live telemetry from the ground station over UDP and hands each sampled frame
-the newest row, if it is at most 2 seconds old.
+Drone telemetry for each frame (FR-06), part of the Ingestion & Processing Pipeline (detailed design Figure 6).
+
+- TelemetryReceiver: listens for live telemetry from the ground station over UDP and gives each frame the newest
+  row, if it is at most 2 seconds old
+- CsvTelemetry: a recorded flight's telemetry CSV, giving each frame the row for its time in the video
 """
 
+import bisect
+import csv
 import json
 import socket
 import time
@@ -127,3 +131,50 @@ def listen_once(address, timeout=3.0):
                 continue
     finally:
         sock.close()
+
+
+def load_telemetry(telemetry_path):
+    """
+    Load the telemetry rows from a CSV file, with every value as a float, sorted by time (t, seconds into the video).
+    """
+    rows = []
+    with open(telemetry_path, newline="") as f:
+        reader = csv.DictReader(f)
+
+        # stop early if the columns needed to place a frame are missing
+        missing = {"t", "latitude", "longitude"} - set(reader.fieldnames or [])
+        if missing:
+            raise ValueError(f"{telemetry_path} is missing columns: {sorted(missing)}")
+
+        for row in reader:
+            # convert the values in the row to floats, a bad value raises an error naming it
+            for key in row:
+                row[key] = float(row[key])
+            rows.append(row)
+
+    # telemetry_at_time needs at least one row
+    if not rows:
+        raise ValueError(f"{telemetry_path} has no telemetry rows")
+
+    return sorted(rows, key=lambda row: row["t"])
+
+
+def telemetry_at_time(telemetry_data, time):
+    """
+    Return the latest telemetry row at or before the given video time, never one from the future.
+    If the time is before the first row, return the first row. telemetry_data is sorted by "t".
+    """
+    index = bisect.bisect_right([row["t"] for row in telemetry_data], time) - 1
+    return telemetry_data[max(index, 0)]
+
+
+class CsvTelemetry:
+    """A recorded flight's telemetry rows (load_telemetry), looked up by seconds into the video."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self._times = [row["t"] for row in rows]
+
+    def at_video_time(self, video_time):
+        index = bisect.bisect_right(self._times, video_time) - 1
+        return dict(self.rows[max(index, 0)])

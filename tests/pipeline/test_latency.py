@@ -1,5 +1,5 @@
-"""backend/latency.py: classification latency tracking (NFR-04)."""
-from raven.backend.latency import LatencyTracker
+"""pipeline/latency.py: the p90 model time shown in the console (NFR-04)."""
+from raven.pipeline.latency import LatencyTracker
 
 
 def test_latency_p90():

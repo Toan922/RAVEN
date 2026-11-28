@@ -156,6 +156,11 @@ class SearchSession:
     # seconds since the epoch, 0 until the session is first started
     created: float = 0.0
 
+    @property
+    def session_id(self) -> str:
+        """Identifies the session on events and in the logs: its creation time in ms ("" until first started)."""
+        return str(int(self.created * 1000)) if self.created else ""
+
     @classmethod
     def from_dict(cls, data) -> "SearchSession":
         session = cls()

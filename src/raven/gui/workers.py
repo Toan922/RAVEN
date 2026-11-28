@@ -13,7 +13,7 @@ import time
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtGui import QImage
 
-from raven.backend.config import FeedConfig, RavenConfig, parse_udp_address, stride_for
+from raven.backend.config import FeedConfig, RavenConfig, stride_for
 from raven.backend.detection_log import event_record
 from raven.event_bus.events import HumanDetected, PipelineStatus
 
@@ -94,9 +94,9 @@ LIVE_FPS = 15
 
 class IngestWorker(QThread):
     """
-    Run raven.backend.file_ingest on one drone feed with the shared settings: load telemetry, open the source,
-    load the model, then process the video until it ends or the operator presses Stop. Detections are published
-    on the event bus; every signal here carries the drone name.
+    Runs one drone feed's Pipeline (raven.pipeline.pipeline) with the shared settings: load the telemetry, open the
+    source, load the model, then process the video until it ends or the operator presses Stop. Detections are
+    published on the event bus; every signal here carries the drone name.
     """
     progress = Signal(str, dict)          # drone, stats
     frame_ready = Signal(str, object, dict)  # drone, QImage, {"frame_index", "time", "fps", "total_frames", ...}
@@ -107,7 +107,8 @@ class IngestWorker(QThread):
     def __init__(self, config: RavenConfig, feed: FeedConfig, bus, model_factory=None, parent=None):
         """
         bus: the console's event bus (a ThreadSafeBus, so this thread can publish to it).
-        model_factory(model_path) returns the detector; None loads the YOLO model with raven.backend.detection.
+        model_factory(model_path) returns something called like ultralytics.YOLO (demo mode's simulated detector);
+        None loads the YOLO weights.
         """
         super().__init__(parent)
         self._config = config
@@ -115,41 +116,40 @@ class IngestWorker(QThread):
         self.name = feed.name
         self._bus = bus
         self._model_factory = model_factory
+        self._pipeline = None
         self._stop = threading.Event()
         self._last_frame_sent = 0.0
+        self._info = {"fps": 0.0, "frame_count": 0}
         self._sent_source_info = False
 
     def stop(self):
         self._stop.set()
+        if self._pipeline is not None:
+            self._pipeline.stop()
 
     def stopped_by_operator(self) -> bool:
         return self._stop.is_set()
 
-    def _send_frame(self, telemetry, info, frame_index, frame, boxes, checked):
-        """
-        A frame from a recorded video: its telemetry row comes from the CSV at its time in the video.
-        """
-        if not self._frame_due(checked):
-            return
-        from raven.backend.file_ingest import telemetry_at_time
-
-        fps = info["fps"] or 30.0
-        seconds = frame_index / fps
-        self._emit_frame(frame_index, frame, boxes, checked, telemetry_at_time(telemetry, seconds), seconds,
-                         fps, info["frame_count"])
-
-    def _send_live_frame(self, frame_index, frame, boxes, checked, row, seconds):
-        """
-        A frame from a live stream: its telemetry is the newest UDP row, or None while telemetry is lost.
-        """
+    def _send_frame(self, frame, boxes, checked, seconds):
+        """Every frame read goes to the live view, at most LIVE_FPS a second (see _frame_due)."""
         if not self._sent_source_info:
             # a stream isn't probed before it starts (opening it can take seconds), so report its size here
             self._sent_source_info = True
-            height, width = frame.shape[:2]
+            height, width = frame.image.shape[:2]
             self.source_info.emit(self.name, self.feed.source,
                                   {"width": width, "height": height, "fps": 0.0, "frame_count": 0})
-        if self._frame_due(checked):
-            self._emit_frame(frame_index, frame, boxes, checked, row or {}, seconds, 0.0, 0)
+        if not self._frame_due(checked):
+            return
+        image = frame.image
+        height, width = image.shape[:2]
+        row = frame.telemetry or {}
+        qimage = QImage(image.data, width, height, image.strides[0], QImage.Format_BGR888).copy()
+        self.frame_ready.emit(self.name, qimage, {
+            "frame_index": frame.index, "time": seconds, "fps": self._info["fps"],
+            "total_frames": self._info["frame_count"], "boxes": boxes, "checked": checked,
+            "lat": row.get("latitude"), "lon": row.get("longitude"), "battery": row.get("battery_percent"),
+            "source": self.feed.source, "live": self.feed.is_live(),
+        })
 
     def _frame_due(self, checked) -> bool:
         """
@@ -163,99 +163,74 @@ class IngestWorker(QThread):
         self._last_frame_sent = now
         return True
 
-    def _emit_frame(self, frame_index, frame, boxes, checked, row, seconds, fps, total_frames):
-        height, width = frame.shape[:2]
-        image = QImage(frame.data, width, height, frame.strides[0], QImage.Format_BGR888).copy()
-        self.frame_ready.emit(self.name, image, {
-            "frame_index": frame_index, "time": seconds, "fps": fps, "total_frames": total_frames,
-            "boxes": boxes, "checked": checked, "lat": row.get("latitude"), "lon": row.get("longitude"),
-            "battery": row.get("battery_percent"), "source": self.feed.source, "live": self.feed.is_live(),
-        })
-
     def _log(self, message: str):
         self.log.emit(f"[{self.name}] {message}")
 
-    def _load_model(self):
+    def _model(self):
+        from raven.pipeline.human_detector import DetectionModel
+
         config = self._config
         if self._model_factory is not None:
-            return self._model_factory(config.model_path)
+            return DetectionModel(config.model_path, config.min_confidence, yolo=self._model_factory(config.model_path))
         try:
             import ultralytics  # noqa: F401  (only checks that it's installed)
         except ImportError:
             raise RuntimeError("The ultralytics package is not installed. Run: pip install ultralytics") from None
-        from raven.backend.detection import load_model
-
         # each feed loads its own copy: a YOLO model isn't safe to share between threads
-        return load_model(self._bus, config.model_path)
+        return DetectionModel(config.model_path, config.min_confidence)
 
     def run(self):
         try:
-            if self.feed.is_live():
-                self._run_live()
-            else:
-                self._run_file()
+            self._run()
         except Exception as error:  # surface every failure in the GUI instead of killing the thread silently
             self.failed.emit(self.name, str(error) or type(error).__name__)
 
-    def _run_live(self):
-        from raven.backend.stream_ingest import ingest_stream
+    def _run(self):
+        from raven.pipeline.pipeline import Pipeline
+        from raven.pipeline.telemetry import load_telemetry
+        from raven.pipeline.video_ingestion import probe_source
 
         config, feed = self._config, self.feed
-        address = parse_udp_address(feed.telemetry_path)
-        self._log(f"Loading model {config.model_path} ...")
-        model = self._load_model()
+        live = feed.is_live()
+        rows = None
+        if not live:
+            rows = load_telemetry(feed.telemetry_path)
+            self._log(f"Loaded {len(rows)} telemetry rows from {feed.telemetry_path}")
+            self._info = probe_source(feed.source)
+            self._sent_source_info = True
+            self.source_info.emit(self.name, feed.source, self._info)
+            self._log(f"Opened {feed.source} ({self._info['width']}x{self._info['height']}, "
+                      f"{self._info['fps']:.1f} fps)")
+
+        pipeline = Pipeline(config, feed, self._bus, model=self._model(), telemetry_rows=rows,
+                            on_progress=lambda stats: self.progress.emit(self.name, stats),
+                            on_frame=self._send_frame)
+        self._pipeline = pipeline
         if self._stop.is_set():
             self._log("Ingest cancelled before it started")
             return
-        self._log(f"Live ingest started: {feed.source} with telemetry on {feed.telemetry_path}, "
-                  f"confidence >= {config.min_confidence:.2f}, checking {config.analysis_fps:g} frame(s)/sec")
+        self._log(f"Loading model {config.model_path} ...")
+        if live:
+            self._log(f"Live ingest started: {feed.source} with telemetry on {feed.telemetry_path}, "
+                      f"confidence >= {config.min_confidence:.2f}, checking {config.analysis_fps:g} frame(s)/sec")
+        else:
+            stride = stride_for(self._info["fps"] or 30.0, config.analysis_fps)
+            self._log(f"Ingest started: confidence >= {config.min_confidence:.2f}, "
+                      f"checking {config.analysis_fps:g} frame(s)/sec (every {stride} frame(s))")
         try:
-            stats = ingest_stream(
-                feed.source, address, model, self._bus, config.min_confidence, config.analysis_fps,
-                config.output_dir, self._stop,
-                on_progress=lambda stats: self.progress.emit(self.name, stats),
-                drone=self.name,
-                on_frame=self._send_live_frame,
-            )
+            stats = pipeline.run()
         except OSError as error:
-            raise RuntimeError(f"Could not listen for telemetry on {feed.telemetry_path}: {error}") from None
-        self._log(f"Live ingest stopped: {stats['frames_read']} frames read, {stats['frames_checked']} checked, "
-                  f"{stats['events_published']} alerts published")
+            if live:
+                raise RuntimeError(f"Could not listen for telemetry on {feed.telemetry_path}: {error}") from None
+            raise
 
-    def _run_file(self):
-        from raven.backend import file_ingest
-
-        config, feed = self._config, self.feed
-        telemetry = file_ingest.load_telemetry(feed.telemetry_path)
-        self._log(f"Loaded {len(telemetry)} telemetry rows from {feed.telemetry_path}")
-
-        info = file_ingest.probe_source(feed.source)
-        self.source_info.emit(self.name, feed.source, info)
-        self._log(f"Opened {feed.source} ({info['width']}x{info['height']}, {info['fps']:.1f} fps)")
-
-        self._log(f"Loading model {config.model_path} ...")
-        model = self._load_model()
-
-        if self._stop.is_set():
-            self._log("Ingest cancelled before it started")
-            return
-
-        stride = stride_for(info["fps"] or 30.0, config.analysis_fps)
-        self._log(f"Ingest started: confidence >= {config.min_confidence:.2f}, "
-                  f"checking {config.analysis_fps:g} frame(s)/sec (every {stride} frame(s))")
-        stats = file_ingest.ingest_video(
-            feed.source, telemetry, model, self._bus,
-            config.min_confidence, config.analysis_fps, config.output_dir,
-            stop_event=self._stop,
-            on_progress=lambda stats: self.progress.emit(self.name, stats),
-            drone=self.name,
-            on_frame=lambda *args: self._send_frame(telemetry, info, *args),
-            realtime=config.realtime,
-        )
-
-        reason = "stopped by operator" if self._stop.is_set() else "end of video"
-        self._log(f"Ingest finished ({reason}): {stats['frames_read']} frames read, "
-                  f"{stats['frames_checked']} checked, {stats['events_published']} alerts published")
+        if live:
+            self._log(f"Live ingest stopped: {stats['frames_read']} frames read, {stats['frames_checked']} checked, "
+                      f"{stats['events_published']} alerts published")
+        else:
+            reason = "stopped by operator" if self._stop.is_set() else "end of video"
+            self._log(f"Ingest finished ({reason}): {stats['frames_read']} frames read, "
+                      f"{stats['frames_checked']} checked, {stats['events_published']} alerts published")
 
 
 class DiscordAlerts(QObject):
