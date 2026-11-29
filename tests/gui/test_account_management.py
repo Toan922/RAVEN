@@ -6,7 +6,7 @@ pytest.importorskip("PySide6.QtWebEngineWidgets")   # skip (not fail) the consol
 
 
 def test_picking_a_role_saves_it_and_the_next_sign_in_uses_it(window, accounts):
-    from raven.backend.accounts import UserStore
+    from raven.console.accounts import UserStore
     from raven.gui.main_window import PAGE_NAMES
 
     ada = accounts.create("ada", "Ada Admin", "admin", "admin-pass-1")
@@ -31,7 +31,7 @@ def test_picking_a_role_saves_it_and_the_next_sign_in_uses_it(window, accounts):
 
 
 def test_account_table_columns(window, accounts):
-    from raven.backend.accounts import UserStore
+    from raven.console.accounts import UserStore
 
     ada = accounts.create("ada", "Ada Admin", "admin", "admin-pass-1")
     accounts.create("otto", "Otto Operator", "operator", "operator-pass-1")

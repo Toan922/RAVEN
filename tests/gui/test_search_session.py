@@ -5,7 +5,7 @@ pytest.importorskip("PySide6.QtWebEngineWidgets")   # skip (not fail) the consol
 
 from PySide6.QtWidgets import QMessageBox  # noqa: E402
 
-from raven.backend.accounts import User  # noqa: E402
+from raven.console.accounts import User  # noqa: E402
 
 
 WEBHOOK = "https://discord.com/api/webhooks/12345678901234567/" + "a" * 68

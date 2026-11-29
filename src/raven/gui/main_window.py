@@ -15,11 +15,15 @@ from PySide6.QtWidgets import (
     QApplication, QLabel, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from raven.backend import accounts as acl
-from raven.backend.bus import BackgroundBus
-from raven.backend.config import RavenConfig, SearchSession
-from raven.backend.detection_log import DetectionLog, read_log
-from raven.backend.events import HumanDetected
+from raven.console import accounts as acl
+from raven.event_bus.bus import BackgroundBus
+from raven.console.config import SessionConfig, SearchSession
+from raven.console.config_store import ConfigStore
+from raven.console.config_validator import ConfigValidator
+from raven.console.session_manager import SessionManager
+from raven.detection_log.logger import DetectionLogger
+from raven.detection_log.repository import LEGACY_DETECTION_LOG_NAME, DetectionRepository
+from raven.event_bus.events import HumanDetected, PipelineStatus
 from raven.gui.alerts import AlertModel, drone_colors
 from raven.gui.alerts_panel import STRIP_WIDTH, AlertsSidebar
 from raven.gui.feed_tab import FeedTab
@@ -61,7 +65,7 @@ class MainWindow(QMainWindow):
     def __init__(self, demo=None, user=None, accounts=None):
         """
         demo: a raven.gui.demo.DemoBackend when started with --demo (simulated detector), else None.
-        user: the signed-in raven.backend.accounts.User, and accounts the UserStore it came from (app.py signs in
+        user: the signed-in raven.console.accounts.User, and accounts the UserStore it came from (app.py signs in
         before the window opens). Without them (scripts and tests) the console runs as an unlocked administrator.
         """
         super().__init__()
@@ -70,6 +74,9 @@ class MainWindow(QMainWindow):
         self.user = user or acl.User(username="local", name="Local operator", role="admin")
         self.setWindowTitle("RAVEN — Rescue Aerial Vision and Emergency Navigation" + (" DEMO" if demo else ""))
         self.store = QSettings()
+        # Configure Search Session (FR-01 to FR-03): the saved configuration, its checks, and the running feeds
+        self.config_store = ConfigStore(self.store)
+        self.session_manager = SessionManager(self.config_store, ConfigValidator(), self._make_worker)
 
         if demo is not None:
             # demo runs always start with no alerts; its settings are kept apart from the real ones
@@ -81,7 +88,6 @@ class MainWindow(QMainWindow):
         drone_colors.set_feeds([feed.name for feed in config.feeds])
         self._statuses: dict[str, str] = self._load_statuses()
 
-        self._ingests: dict[str, IngestWorker] = {}   # drone name -> running worker
         self._ingest_errors: dict[str, str] = {}
         # set while the window closes, so feeds stopping then don't end the search session
         self._closing = False
@@ -92,9 +98,10 @@ class MainWindow(QMainWindow):
 
         # the event bus and its subscribers; the detection log's file follows the saved frames folder
         self.bus = BackgroundBus()
-        self.detection_log = DetectionLog(config.detection_log_path())
+        # the Detection Log records every detection and pipeline status; its database is opened by _load_history
+        self.detection_log = DetectionLogger()
         self._log_path = None
-        self.bus.on(HumanDetected, self.detection_log.on_human_detected)
+        self.bus.subscribe(self.detection_log, HumanDetected, PipelineStatus)
         self.alert_feed = AlertFeed(self.bus, self)
         self.discord = DiscordAlerts(self.bus, self)
         self._sidebar_width = int(self.store.value("sidebar_width", DEFAULT_SIDEBAR_WIDTH))
@@ -117,7 +124,7 @@ class MainWindow(QMainWindow):
         self.sessions.interrupt_running()   # nothing runs yet at launch
         if config.session.created and self.sessions.get(config.session.created) is None:
             # a session from before the list existed
-            self.sessions.record(config.session, "interrupted" if self.store.value("active_session", "") else "ended")
+            self.sessions.record(config.session, "interrupted" if self.config_store.active_session() else "ended")
         self.manage_tab = ManageTab(self.settings_tab.session_group, self.feed_tab.live, self.warning_text,
                                     self.assignments, self.sessions,
                                     lambda: (self.settings_tab.session_created(), bool(self._ingests)))
@@ -391,61 +398,44 @@ class MainWindow(QMainWindow):
         The Manage tab has no Save button, so the session's name and area are kept as soon as they're edited.
         """
         session = self.settings_tab.config().session
-        raw = json.dumps({"name": session.name, "area": session.area, "created": session.created})
-        if raw != self.store.value("session", ""):
-            self.store.setValue("session", raw)
-            self.store.sync()
+        if self.config_store.save_session(session):
             self.sessions.record(session)   # a renamed session is renamed in the list too
             self.manage_tab.refresh_sessions()
             self.log(f"Search session saved: {session.name or 'unnamed'}" + (f" ({session.area})" if session.area else ""))
 
     def _saved_session(self, fallback: SearchSession) -> SearchSession:
-        raw = self.store.value("session", "")
-        try:
-            return SearchSession.from_dict(json.loads(raw)) if raw else fallback
-        except (ValueError, TypeError):
-            return fallback
+        return self.config_store.load_session() or fallback
 
     def save_settings(self):
         if not self._allowed(acl.EDIT_SETTINGS, "save settings"):
             return
-        settings = self.settings_tab.config().to_dict()
-        self.store.setValue("config", json.dumps(settings))
-        self.store.sync()
-        self._saved_settings = settings
+        config = self.settings_tab.config()
+        self.config_store.save(config, include_session=False)
+        self._saved_settings = config.to_dict()
         self.settings_tab.set_unsaved(False)
         self.log("Settings saved")
 
-    def _load_config(self) -> RavenConfig:
-        raw = self.store.value("config")
-        try:
-            config = RavenConfig.from_dict(json.loads(raw)) if raw else RavenConfig()
-        except (ValueError, TypeError):
-            config = RavenConfig()
+    def _load_config(self) -> SessionConfig:
+        config = self.config_store.load() or SessionConfig()
         # the webhook is a secret: it always comes from .env, never from saved settings
         config.webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "")
         config.session = self._saved_session(config.session)
         return config
 
-    def _load_demo_config(self, demo) -> RavenConfig:
+    def _load_demo_config(self, demo) -> SessionConfig:
         """
         The generated demo flights, with the demo's own saved choices (feeds, confidence, sample rate, Discord)
         on top. The detector and frames folder always come from this launch.
         """
         config = demo.config()
-        raw = self.store.value("config")
-        if raw:
-            try:
-                saved = RavenConfig.from_dict(json.loads(raw))
-            except (ValueError, TypeError):
-                saved = None
-            if saved is not None:
-                for name in ("session", "min_confidence", "analysis_fps", "alert_cooldown_s", "discord_enabled", "realtime"):
-                    setattr(config, name, getattr(saved, name))
-                # saved feeds are used while their files still exist (the demo folder can be regenerated)
-                if all(os.path.isfile(f.source) and os.path.isfile(f.telemetry_path)
-                       for f in saved.feeds if f.source or f.telemetry_path):
-                    config.feeds = saved.feeds
+        saved = self.config_store.load()
+        if saved is not None:
+            for name in ("session", "min_confidence", "analysis_fps", "alert_cooldown_s", "discord_enabled", "realtime"):
+                setattr(config, name, getattr(saved, name))
+            # saved feeds are used while their files still exist (the demo folder can be regenerated)
+            if all(os.path.isfile(f.source) and os.path.isfile(f.telemetry_path)
+                   for f in saved.feeds if f.source or f.telemetry_path):
+                config.feeds = saved.feeds
         config.webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "")
         config.session = self._saved_session(config.session)
         return config
@@ -456,7 +446,7 @@ class MainWindow(QMainWindow):
         except (ValueError, TypeError):
             return {}
 
-    def _apply_config(self, config: RavenConfig):
+    def _apply_config(self, config: SessionConfig):
         self._config = config
         if hasattr(self, "_saved_settings"):
             self.settings_tab.set_unsaved(self.has_unsaved_settings())
@@ -504,15 +494,20 @@ class MainWindow(QMainWindow):
             # a different folder holds different alerts
             self._clear_view()
         self._log_path = path
-        self.detection_log.path = path
 
         try:
-            records, skipped = read_log(path)
-        except OSError as error:
+            repository = DetectionRepository(path)
+            imported = repository.import_jsonl(path.with_name(LEGACY_DETECTION_LOG_NAME))
+            records, skipped = repository.load_records()
+        except Exception as error:  # an unreadable folder or database (OSError, sqlite3.Error)
             self.log(f"Could not read the detection log {path}: {error}")
             return
+        # switched on the bus thread, between two events the logger handles
+        self.bus.call(self.detection_log.set_repository, repository)
+        if imported:
+            self.log(f"Imported {imported} alert(s) from the old detection log ({LEGACY_DETECTION_LOG_NAME})")
         if skipped:
-            self.log(f"Skipped {skipped} unreadable line(s) in {path}")
+            self.log(f"Skipped {skipped} unreadable record(s) in {path}")
         if records:
             self._on_events([(record["id"], record) for record in records])
 
@@ -616,15 +611,21 @@ class MainWindow(QMainWindow):
     def is_running(self) -> bool:
         return bool(self._ingests)
 
-    def start_blockers(self, config: RavenConfig) -> list[str]:
+    def start_blockers(self, config: SessionConfig) -> list[str]:
         """
         Everything that stops Start: the settings' own problems, an unnamed session, and a Discord webhook
         that hasn't passed a test alert this launch (FR-08).
         """
+        problems = self.session_manager.validator.validate(config, send_test_message=False, check_videos=False).errors
+        problems += self._discord_blockers(config)
+        return problems
+
+    def _discord_blockers(self, config: SessionConfig) -> list[str]:
+        """
+        The console sends the Discord test message from the Settings tab (in the background, so the window never
+        freezes on it), and Start needs one to have gone through since launch or since the webhook last changed.
+        """
         problems = []
-        if not config.session.name.strip():
-            problems.append("Name the search session (Manage > Search Sessions).")
-        problems.extend(config.problems())
         if config.discord_enabled and config.webhook_url.strip() and not self.settings_tab.discord_verified():
             problems.append("Send a Discord test alert first: the webhook hasn't been tested since the console "
                             "started, or it changed after the last test.")
@@ -657,7 +658,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ search session (FR-03)
 
     def _offer_resume(self):
-        name = self.store.value("active_session", "")
+        name = self.session_manager.resume_session()
         if not name or self._ingests:
             return
         answer = QMessageBox.question(
@@ -684,9 +685,11 @@ class MainWindow(QMainWindow):
         """
         config = self.settings_tab.config()
         try:
-            pending = DiscordAlerts.outbox_for(config).pending()
-        except OSError as error:
-            self.log(f"Could not read the Discord outbox: {error}")
+            store = DiscordAlerts.store_for(config)
+            pending = store.load_all()
+            store.close()
+        except Exception as error:  # an unreadable store (OSError, sqlite3.Error): report it, keep the console up
+            self.log(f"Could not read the unsent Discord alerts: {error}")
             return
         if not pending:
             return
@@ -699,19 +702,20 @@ class MainWindow(QMainWindow):
         if not self._ingests:
             self.discord.stop(timeout=60)
 
-    def _begin_session(self, config: RavenConfig):
+    def _begin_session(self, config: SessionConfig):
         """
         Start saves the settings and marks the session active, so it can be resumed after a restart.
         """
         if not config.session.created:
             config.session.created = time.time()
+        # SessionManager.create_session may have just stamped it
+        if config.session.created != self.settings_tab.session_created():
             self.settings_tab.mark_session_created(config.session.created)
         self.save_settings()
         self._save_session()
         self.sessions.record(config.session, "active")
         self.manage_tab.refresh_sessions()
-        self.store.setValue("active_session", config.session.name)
-        self.store.sync()
+        self.config_store.mark_active(config.session.name)
         self.log(f"Search session {config.session.name} active"
                  + (f" ({config.session.area})" if config.session.area else ""))
 
@@ -720,9 +724,7 @@ class MainWindow(QMainWindow):
         if created and self.sessions.get(created) is not None:
             self.sessions.set_status(created, "ended", time.time())
             self.manage_tab.refresh_sessions()
-        if self.store.value("active_session", ""):
-            self.store.remove("active_session")
-            self.store.sync()
+        if self.session_manager.end_session():
             self.log(f"Search session no longer active ({reason})")
 
     def _new_session(self):
@@ -754,28 +756,37 @@ class MainWindow(QMainWindow):
             # the form held the removed session: start the next one from scratch
             self.settings_tab.clear_session()
             self._save_session()
-            if self.store.value("active_session", ""):
-                self.store.remove("active_session")
-                self.store.sync()
+            self.config_store.clear_active()
         self.manage_tab.refresh_sessions(force=True)
         self.log(f"Removed search session {name}")
+
+    @property
+    def _ingests(self) -> dict:
+        """Drone name -> the IngestWorker running that feed's pipeline, while the session is ingesting."""
+        return self.session_manager.pipelines
+
+    def _make_worker(self, config: SessionConfig, feed) -> IngestWorker:
+        """SessionManager's pipeline factory: the worker thread for one feed, wired to the window."""
+        # demo mode swaps the YOLO model for a simulated detector
+        worker = IngestWorker(config, feed, self.bus, model_factory=self._demo.make_detector if self._demo else None)
+        worker.progress.connect(self.video_bar.set_stats)
+        worker.progress.connect(self._on_progress)
+        worker.frame_ready.connect(self.feed_tab.live.on_frame)
+        worker.source_info.connect(self.video_bar.set_source_info)
+        worker.log.connect(self.log)
+        worker.failed.connect(self._on_ingest_failed)
+        worker.finished.connect(lambda name=feed.name: self._on_ingest_finished(name))
+        return worker
 
     def start_ingest(self):
         if self._ingests or not self._allowed(acl.RUN_FEEDS, "start the feeds"):
             return
         config = self.settings_tab.config()
-        problems = self.start_blockers(config)
+        # FR-02: the console's own Discord check first, then SessionManager validates (every recorded video must
+        # decode, FR-04.2; streams are checked as they run) and saves the configuration (FR-03)
+        problems = self._discord_blockers(config)
         if not problems:
-            # every recorded video has to decode before the run starts (FR-04.2); streams are checked as they run
-            from raven.backend.file_ingest import check_decodes
-
-            for feed in config.enabled_feeds():
-                if "://" in feed.source:
-                    continue
-                try:
-                    check_decodes(feed.source)
-                except RuntimeError as error:
-                    problems.append(f"{feed.name}: {error}")
+            problems = self.session_manager.create_session(config, send_test_message=False).errors
         if problems:
             QMessageBox.warning(self, "Can't start yet", "Fix these first:\n\n• " + "\n• ".join(problems))
             unnamed = any("Name the search session" in problem for problem in problems)
@@ -786,27 +797,13 @@ class MainWindow(QMainWindow):
         feeds = config.enabled_feeds()
         self._ingest_errors = {}
         for feed in feeds:
-            # demo mode swaps the YOLO model for a simulated detector
-            worker = IngestWorker(config, feed, self.bus,
-                                  model_factory=self._demo.make_detector if self._demo else None)
-            worker.progress.connect(self.video_bar.set_stats)
-            worker.progress.connect(self._on_progress)
-            worker.frame_ready.connect(self.feed_tab.live.on_frame)
-            worker.source_info.connect(self.video_bar.set_source_info)
-            worker.log.connect(self.log)
-            worker.failed.connect(self._on_ingest_failed)
-            worker.finished.connect(lambda name=feed.name: self._on_ingest_finished(name))
-            self._ingests[feed.name] = worker
-
-        for feed in feeds:
             self._clear_warnings(feed.name)
         self.video_bar.set_running(True, [feed.name for feed in feeds])
         for feed in feeds:
             self.feed_tab.live.set_state(feed.name, "starting")
         self.settings_tab.set_running(True)
         self.log(f"Starting {len(feeds)} feed(s): " + ", ".join(f"{feed.name} ({feed.source})" for feed in feeds))
-        for worker in self._ingests.values():
-            worker.start()
+        self.session_manager.start_ingestion(config)
 
         if config.discord_enabled:
             self.discord.start(config)
@@ -816,8 +813,7 @@ class MainWindow(QMainWindow):
         if not self._ingests or not self._allowed(acl.RUN_FEEDS, "stop the feeds"):
             return
         self._end_session("stopped by operator")
-        for worker in self._ingests.values():
-            worker.stop()
+        self.session_manager.stop_ingestion()
         self.video_bar.set_stopping()
         self.log("Stopping all feeds…")
 
@@ -828,7 +824,7 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, f"{name} failed", message)
 
     def _on_ingest_finished(self, name: str):
-        worker = self._ingests.pop(name, None)
+        worker = self.session_manager.pipeline_finished(name)
         self._clear_warnings(name)
         if name in self._ingest_errors:
             self.video_bar.set_finished(name, "Failed", ok=False)
@@ -1042,7 +1038,10 @@ class MainWindow(QMainWindow):
             worker.wait(5000)
         # the feeds' last events still reach the subscribers, and queued Discord alerts get a few seconds to send
         self.discord.stop(wait=True)
+        # the Detection Log writes what's still queued before the bus stops (close() drains it)
         self.bus.close()
+        if self.detection_log.repository is not None:
+            self.detection_log.repository.close()
         self.settings_tab.wait_for_jobs()
         self.feed_tab.shutdown()
 

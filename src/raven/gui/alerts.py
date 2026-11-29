@@ -74,7 +74,7 @@ def _clock(seconds: float) -> str:
 @dataclass
 class Alert:
     id: str       # the HumanDetected event's bubus event_id
-    event: dict   # the event as a plain dict, see raven.backend.detection_log.event_record
+    event: dict   # the event as a plain dict, see raven.detection_log.repository.event_record
     status: str = "new"
 
     @property
@@ -313,7 +313,7 @@ def load_frame(path: str) -> QImage:
     """
     A saved frame as a QImage, decrypted in memory (a null image if it's missing or can't be read).
     """
-    from raven.backend.vault import VaultError, read_bytes
+    from raven.console.vault import VaultError, read_bytes
 
     try:
         return QImage.fromData(read_bytes(path)) if path else QImage()
