@@ -98,10 +98,12 @@ class Pipeline:
                                        feed.source, session_id)
             self.filters = [sampler, detector, threshold]
             self._ingestion, self._live = ingestion, live
-            self._started, self._started_mono = time.time(), time.monotonic()
             self._last_boxes = []
 
             detector.load_model()
+            # the clocks start once the model is ready, so loading it never counts as lag (VideoIngestion's
+            # real-speed pacing starts then too)
+            self._started, self._started_mono = time.time(), time.monotonic()
             if live:
                 sampled, finish = self._newest_samples(sampler.process(ingestion.frames(self._halt())))
             else:

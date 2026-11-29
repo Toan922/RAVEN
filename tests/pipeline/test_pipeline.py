@@ -1,4 +1,6 @@
 """pipeline/pipeline.py: VideoIngestion -> FrameSampler -> HumanDetector -> ThresholdCheck (Figures 6, 11)."""
+import time
+
 from fakes import FakeYolo, RecordingBus, write_video
 
 from raven.console.config import FeedConfig, SessionConfig, SearchSession, drone_folder
@@ -66,3 +68,16 @@ def test_stop_before_the_run_reads_nothing(tmp_path):
     pipeline.stop()
     assert pipeline.run()["frames_checked"] == 0
     assert not pipeline.is_running()
+
+
+def test_loading_the_model_does_not_count_as_lag(tmp_path):
+    # a real model takes seconds to load; at real speed that time must not show up as "behind" in the console
+    class SlowToLoad(DetectionModel):
+        def load(self):
+            time.sleep(1.5)
+
+    config, feed = setup(tmp_path, frames=10, realtime=True)
+    lags = []
+    Pipeline(config, feed, RecordingBus(), model=SlowToLoad(yolo=FakeYolo()),
+             on_progress=lambda stats: lags.append(stats["lag_s"])).run()
+    assert max(lags) < 0.5
