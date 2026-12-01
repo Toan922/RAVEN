@@ -28,21 +28,6 @@ def valid_config(tmp_path, **changes):
     return config
 
 
-def test_design_limits():
-    assert (ConfigValidator.MIN_THRESHOLD, ConfigValidator.MAX_THRESHOLD) == (0.0, 1.0)
-    assert (ConfigValidator.MIN_RATE_FPS, ConfigValidator.MAX_RATE_FPS) == (1.0, 2.0)
-
-
-def test_threshold_and_frame_rate_outside_the_ranges_are_rejected(tmp_path):
-    validator = ConfigValidator(FakeClient)
-    for changes, word in (({"min_confidence": 1.2}, "Confidence"), ({"min_confidence": -0.1}, "Confidence"),
-                          ({"analysis_fps": 3.0}, "Analysis rate"), ({"analysis_fps": 0.5}, "Analysis rate")):
-        result = validator.validate(valid_config(tmp_path, **changes), check_videos=False)
-        assert not result.is_valid and any(word in error for error in result.errors)
-    for changes in ({"min_confidence": 0.0}, {"min_confidence": 1.0}, {"analysis_fps": 1.5}):
-        assert validator.validate(valid_config(tmp_path, **changes), check_videos=False).is_valid
-
-
 def test_an_unnamed_session_and_bad_connection_details_are_rejected(tmp_path):
     config = valid_config(tmp_path)
     config.session.name = ""

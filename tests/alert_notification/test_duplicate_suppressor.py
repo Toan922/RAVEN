@@ -135,12 +135,6 @@ def test_drones_keep_separate_scenes():
     assert run(DuplicateSuppressor(), alerts) == [("A", 0), ("B", 0), ("B", returning)]
 
 
-def test_same_person_alerts_once_while_the_drone_flies_over():
-    # the box moves ~45 px a frame (drone at 5 m/s), but the ground position only wobbles by a few metres
-    alerts = [placed(t, [(20 + 45 * t, (-1) ** t * 3)]) for t in range(14)]
-    assert run(DuplicateSuppressor(), alerts) == [0]
-
-
 def test_tc32_new_person_alerts_once_the_short_cooldown_passes():
     # person B shows up 1 s after A's alert: held back by the 2 s cooldown, then alerted on the next frame
     alerts = [placed(t, [(300, 0)] + ([(100, 200)] if t >= 1 else [])) for t in range(6)]

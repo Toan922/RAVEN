@@ -49,7 +49,7 @@ The full-length real-speed TC-43 runs only with `RAVEN_LONG_TESTS=1` (about 4 mi
 | TC-36 | partly: `tests/gui/test_account_management.py::test_picking_a_role_saves_it_and_the_next_sign_in_uses_it` | Changes a role and signs in with it; doesn't create a Reviewer account |
 | TC-37 | **not covered** | Nothing tests the first-launch administrator screen |
 | TC-38 | `test_non_functional.py::test_tc38_*` | Also `tests/gui/test_roles.py` |
-| TC-39 | `test_tc39_*` | Also `tests/console/test_accounts.py` |
+| TC-39 | `test_tc39_*` | |
 | TC-40 | `test_tc40_*` | |
 | TC-41 | `test_tc41_*` | |
 | TC-42 | `test_tc42_*` | Trained model on the 110 s test video (needs the video) |

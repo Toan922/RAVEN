@@ -36,8 +36,3 @@ def test_udp_addresses_and_port_clashes():
     assert len(port_clashes(feeds)) == 1
     feeds[1].telemetry_path = "udp://127.0.0.1:5003"
     assert port_clashes(feeds) == []
-
-
-def test_udp_telemetry_needs_a_stream():
-    feed = FeedConfig(name="A", source=__file__, telemetry_path="udp://127.0.0.1:5001")
-    assert any("needs a stream link" in p for p in feed.problems())

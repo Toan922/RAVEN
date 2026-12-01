@@ -1,10 +1,10 @@
-"""console/accounts.py: operator accounts, roles and sign-in lockout (NFR-01)."""
+"""console/accounts.py: operator accounts, roles and sign-in (NFR-01); lockout is TC-39."""
 import pytest
 
 from raven.console.accounts import AuthError, OperatorAuthenticator, UserStore, check_password
 
 
-def test_accounts_roles_and_lockout(tmp_path):
+def test_accounts_and_roles(tmp_path):
     store = UserStore(tmp_path / "accounts.dat")
     assert store.is_empty()
     admin = store.create("admin", "Ada", "admin", "correct-horse-1")
@@ -18,13 +18,6 @@ def test_accounts_roles_and_lockout(tmp_path):
         store.create("val", "Again", "viewer", "viewer-pass-2")
     with pytest.raises(AuthError, match="only administrator"):
         store.remove("admin")
-    for _ in range(4):
-        with pytest.raises(AuthError, match="Wrong"):
-            store.authenticate("val", "nope")
-    with pytest.raises(AuthError, match="locked"):
-        store.authenticate("val", "nope")
-    with pytest.raises(AuthError, match="Try again"):
-        store.authenticate("val", "viewer-pass-2")
 
 
 def test_password_rules():
