@@ -1,8 +1,8 @@
 """
-Test plan §2.4, Classify IR Frames: TC-14 to TC-20 (FR-07, FR-10.1, FR-14).
+Test plan §2.4, Classify IR Frames: TC-15 to TC-21 (FR-07, FR-10.1, FR-14).
 
 Recorded footage goes through the real Pipeline; errors are checked in the real Detection Log (SQLite). The
-detector is a stand-in with scripted people and failures, except TC-14's second case, which runs the trained model
+detector is a stand-in with scripted people and failures, except TC-15's second case, which runs the trained model
 on HIT-UAV test images with a labelled person (when the dataset is on this machine).
 """
 from pathlib import Path
@@ -42,7 +42,7 @@ def statuses(bus):
     return [event.status for event in bus.of(PipelineStatus)]
 
 
-def test_tc14_a_person_at_or_above_the_threshold_triggers_an_alert(tmp_path):
+def test_tc15_a_person_at_or_above_the_threshold_triggers_an_alert(tmp_path):
     bus, stats, repository = run(tmp_path, DetectionModel(yolo=FakeYolo(people=[([4, 4, 12, 20], 0.82)])))
     events = bus.of(HumanDetected)
     assert len(events) == stats["frames_checked"] == 5
@@ -91,7 +91,7 @@ def iou(a, b):
 
 
 @pytest.mark.skipif(not (HIT_UAV / "labels" / "test").is_dir(), reason="needs the HIT-UAV dataset (not in git)")
-def test_tc14_the_trained_model_finds_a_labelled_person_and_alerts(tmp_path):
+def test_tc15_the_trained_model_finds_a_labelled_person_and_alerts(tmp_path):
     samples = labelled_people(10)
     size = (640, 512)
     video = tmp_path / "people.avi"
@@ -117,29 +117,29 @@ def test_tc14_the_trained_model_finds_a_labelled_person_and_alerts(tmp_path):
     assert matched >= 1, "the trained model found none of the labelled people at or above 0.5"
 
 
-def test_tc15_no_person_in_the_frame_triggers_no_alert(tmp_path):
+def test_tc16_no_person_in_the_frame_triggers_no_alert(tmp_path):
     bus, stats, repository = run(tmp_path, DetectionModel(yolo=FakeYolo(people=[])))
     assert stats["frames_checked"] == 5 and bus.of(HumanDetected) == [] and statuses(bus) == []
     assert repository.find_by_session(SESSION.session_id) == []
 
 
-def test_tc16_a_person_below_the_threshold_triggers_no_alert(tmp_path):
+def test_tc17_a_person_below_the_threshold_triggers_no_alert(tmp_path):
     model = DetectionModel(min_confidence=0.95, yolo=FakeYolo(people=[([4, 4, 12, 20], 0.82)]))
     bus, stats, _ = run(tmp_path, model, threshold=0.95)
     assert stats["frames_checked"] == 5 and bus.of(HumanDetected) == []
 
 
-@pytest.mark.xfail(strict=True, reason="TC-15/TC-16 expect every analysed frame to be logged with its result; the "
+@pytest.mark.xfail(strict=True, reason="TC-16/TC-17 expect every analysed frame to be logged with its result; the "
                                        "Detection Log records only HumanDetected and PipelineStatus (detailed design "
                                        "Figure 9). See docs/conflict.md")
-@pytest.mark.parametrize("people", [[], [([4, 4, 12, 20], 0.82)]], ids=["tc15-no-person", "tc16-below-threshold"])
-def test_tc15_tc16_frames_without_an_alert_are_logged_with_their_result(tmp_path, people):
+@pytest.mark.parametrize("people", [[], [([4, 4, 12, 20], 0.82)]], ids=["tc16-no-person", "tc17-below-threshold"])
+def test_tc16_tc17_frames_without_an_alert_are_logged_with_their_result(tmp_path, people):
     model = DetectionModel(min_confidence=0.95, yolo=FakeYolo(people=people))
     _, stats, repository = run(tmp_path, model, threshold=0.95)
     assert len(repository.find_by_session(SESSION.session_id)) == stats["frames_checked"]
 
 
-def test_tc17_a_frame_that_cannot_be_analysed_is_logged_and_skipped(tmp_path):
+def test_tc18_a_frame_that_cannot_be_analysed_is_logged_and_skipped(tmp_path):
     bus, stats, repository = run(tmp_path, DetectionModel(yolo=FakeYolo(fail_on={1})))
     assert statuses(bus) == ["frame_skipped"]                                # no operator notification
     logged = repository.find_statuses(SESSION.session_id)
@@ -149,7 +149,7 @@ def test_tc17_a_frame_that_cannot_be_analysed_is_logged_and_skipped(tmp_path):
     assert stats["consecutive_failures"] == 0
 
 
-def test_tc18_three_failures_in_a_row_notify_the_operator(tmp_path, window):
+def test_tc19_three_failures_in_a_row_notify_the_operator(tmp_path, window):
     bus, _, repository = run(tmp_path, DetectionModel(yolo=FakeYolo(fail_on={1, 2, 3})))
     assert statuses(bus) == ["frame_skipped", "frame_skipped", "frame_skipped", "persistent_frames_skipped"]
     assert len(repository.find_statuses(SESSION.session_id)) == 4            # each failure is logged
@@ -158,7 +158,7 @@ def test_tc18_three_failures_in_a_row_notify_the_operator(tmp_path, window):
     assert "Frames keep failing analysis" in window.warning_text("Drone 1")
 
 
-def test_tc19_two_failures_then_a_good_frame_do_not_notify_the_operator(tmp_path):
+def test_tc20_two_failures_then_a_good_frame_do_not_notify_the_operator(tmp_path):
     bus, stats, repository = run(tmp_path, DetectionModel(yolo=FakeYolo(fail_on={1, 2})))
     assert statuses(bus) == ["frame_skipped", "frame_skipped"]
     assert len(repository.find_statuses(SESSION.session_id)) == 2
@@ -166,7 +166,7 @@ def test_tc19_two_failures_then_a_good_frame_do_not_notify_the_operator(tmp_path
     assert stats["consecutive_failures"] == 0
 
 
-def test_tc20_missing_model_weights_stop_ingestion_and_tell_the_operator(tmp_path, window):
+def test_tc21_missing_model_weights_stop_ingestion_and_tell_the_operator(tmp_path, window):
     pytest.importorskip("ultralytics")
     bus = RecordingBus()
     video = write_video(tmp_path / "flight.avi", 20)

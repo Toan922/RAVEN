@@ -141,7 +141,7 @@ def test_same_person_alerts_once_while_the_drone_flies_over():
     assert run(DuplicateSuppressor(), alerts) == [0]
 
 
-def test_new_person_alerts_once_the_short_cooldown_passes():
+def test_tc32_new_person_alerts_once_the_short_cooldown_passes():
     # person B shows up 1 s after A's alert: held back by the 2 s cooldown, then alerted on the next frame
     alerts = [placed(t, [(300, 0)] + ([(100, 200)] if t >= 1 else [])) for t in range(6)]
     assert run(DuplicateSuppressor(), alerts) == [0, COOLDOWN_SECONDS]

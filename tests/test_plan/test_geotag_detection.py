@@ -1,5 +1,5 @@
 """
-Test plan §2.5, Geotag Detection: TC-21 to TC-23 (FR-08, FR-09, NFR-06).
+Test plan §2.5, Geotag Detection: TC-22 to TC-24 (FR-08, FR-09, NFR-06).
 Detections come out of the real Pipeline (or ThresholdCheck) and go through the real bus to Alert Notification,
 which geotags them; Discord is a stand-in that records the posted messages.
 """
@@ -40,7 +40,7 @@ def alert_for(tmp_path, telemetry_csv):
         alerting.close()
 
 
-def test_tc21_full_telemetry_gives_the_persons_ground_position_in_decimal_degrees(tmp_path):
+def test_tc22_full_telemetry_gives_the_persons_ground_position_in_decimal_degrees(tmp_path):
     lat, lon, alt, heading, depression = 32.98, -96.75, 85.0, 90.0, 50.0        # flying east
     message, alert = alert_for(tmp_path, "t,latitude,longitude,altitude_agl_m,heading_deg,camera_depression_deg\n"
                                          f"0,{lat},{lon},{alt},{heading},{depression}\n")
@@ -58,14 +58,14 @@ def test_tc21_full_telemetry_gives_the_persons_ground_position_in_decimal_degree
     assert value.startswith(f"{location.latitude:.5f}, {location.longitude:.5f} · [Open in Google Maps]")
 
 
-def test_tc22_position_only_telemetry_uses_the_drones_position_labelled_approximate(tmp_path):
+def test_tc23_position_only_telemetry_uses_the_drones_position_labelled_approximate(tmp_path):
     message, alert = alert_for(tmp_path, "t,latitude,longitude\n0,32.98,-96.75\n")
     location = alert.locations[0]
     assert (location.status, location.latitude, location.longitude) == (LocationStatus.APPROXIMATE, 32.98, -96.75)
     assert message.embed.fields[0].value.startswith("Approximate (drone position): 32.98000, -96.75000")
 
 
-def test_tc23_no_position_data_still_posts_the_alert_marked_unavailable(tmp_path):
+def test_tc24_no_position_data_still_posts_the_alert_marked_unavailable(tmp_path):
     bus = RecordingBus()
     frame = Frame(index=0, timestamp=1.0, image=np.zeros((512, 640, 3), np.uint8), telemetry=None)   # no telemetry
     list(ThresholdCheck(0.5, tmp_path / "out", bus, drone="Drone 1").process(
