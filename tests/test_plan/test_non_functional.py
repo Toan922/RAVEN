@@ -1,9 +1,8 @@
 """
-Test plan §2.7, Non-functional Requirements: TC-30 to TC-37 (NFR-01 to NFR-10), the parts that can be automated.
-The test plan numbers two cases TC-33; they're tc33a (alert latency) and tc33b (classification time) here.
+Test plan §2.10, Non-functional Requirements: TC-38 to TC-46 (NFR-01 to NFR-10), the parts that can be automated.
 
-Not automated: TC-35 (a person reads the alerts), TC-36 (the docs set no numeric recall/precision targets), and
-TC-37 (installing a release on the ground computer; RAVEN against the unchanged simulator is TC-09).
+Not automated: TC-44 (a person reads the alerts), TC-45 (the docs set no numeric recall/precision targets), and
+TC-46 (installing a release on the ground computer; RAVEN against the unchanged simulator is TC-10).
 """
 import os
 import sys
@@ -36,7 +35,7 @@ def feed_config(tmp_path, video, telemetry_csv, **changes):
 
 # ---------------------------------------------------------------- NFR-01 access control
 
-def test_tc30_no_session_data_is_shown_before_sign_in(app, tmp_path, monkeypatch):
+def test_tc38_no_session_data_is_shown_before_sign_in(app, tmp_path, monkeypatch):
     import PySide6.QtWidgets
 
     from raven.console import accounts
@@ -69,7 +68,7 @@ def test_tc30_no_session_data_is_shown_before_sign_in(app, tmp_path, monkeypatch
     assert exit_.value.code == 0 and opened == []        # the console (alerts, map, feeds) never opened
 
 
-def test_tc30_each_role_sees_only_what_it_may(window, dialogs):
+def test_tc38_each_role_sees_only_what_it_may(window, dialogs):
     from raven.gui.main_window import PAGE_NAMES
 
     def sign_in(role):
@@ -92,7 +91,7 @@ def test_tc30_each_role_sees_only_what_it_may(window, dialogs):
     assert window.feed_tab.review_tab_button.isHidden()
 
 
-def test_tc31_five_wrong_passwords_lock_the_account_until_the_lock_expires(tmp_path, monkeypatch):
+def test_tc39_five_wrong_passwords_lock_the_account_until_the_lock_expires(tmp_path, monkeypatch):
     store = UserStore(tmp_path / "accounts.dat")
     store.create("ada", "Ada", "operator", "correct-horse-1")
     authenticator = OperatorAuthenticator(store)
@@ -110,7 +109,7 @@ def test_tc31_five_wrong_passwords_lock_the_account_until_the_lock_expires(tmp_p
 
 # ---------------------------------------------------------------- NFR-02 data protection
 
-def test_tc32_saved_data_is_encrypted_and_alerts_go_over_https(tmp_path):
+def test_tc40_saved_data_is_encrypted_and_alerts_go_over_https(tmp_path):
     from cryptography.fernet import Fernet
 
     from raven.alert_notification.webhook_client import DiscordWebhookClient
@@ -151,7 +150,7 @@ def test_tc32_saved_data_is_encrypted_and_alerts_go_over_https(tmp_path):
 
 # ---------------------------------------------------------------- NFR-03 to NFR-05 performance
 
-def test_tc33a_every_alert_is_posted_within_5_s_of_its_frame_being_classified(tmp_path):
+def test_tc41_every_alert_is_posted_within_5_s_of_its_frame_being_classified(tmp_path):
     # 20 qualifying detections, each a different person: the drone flies north 30 m a second over a person in
     # the middle of every frame, so no alert is a duplicate (FR-12); cooldown 0 so none is held back
     rows = "".join(f"{t},{32.98 + 30 * t / 111_320},-96.75,85,0,50\n" for t in range(21))
@@ -185,7 +184,7 @@ class TimedModel(DetectionModel):
 
 @pytest.mark.skipif(not HIT_UAV_VIDEO.is_file(), reason="needs the 110 s test video videos/hit-uav.mp4 (not in git)")
 @pytest.mark.parametrize("rate", [1.0, 2.0])
-def test_tc33b_90_percent_of_frames_are_classified_within_500_ms(tmp_path, rate):
+def test_tc42_90_percent_of_frames_are_classified_within_500_ms(tmp_path, rate):
     config, feed = feed_config(tmp_path, HIT_UAV_VIDEO, "t,latitude,longitude\n0,32.98,-96.75\n", analysis_fps=rate)
     model = TimedModel(MODEL_PATH, min_confidence=config.min_confidence)
     stats = Pipeline(config, feed, RecordingBus(), model=model).run()
@@ -209,7 +208,7 @@ def keeps_pace(window, config, feed, model):
 
 
 @pytest.mark.parametrize("rate", [1.0, 2.0])
-def test_tc34_a_slow_model_still_keeps_pace_with_a_real_speed_feed(window, tmp_path, rate):
+def test_tc43_a_slow_model_still_keeps_pace_with_a_real_speed_feed(window, tmp_path, rate):
     from raven.gui.main_window import LAG_LIMIT_S, P90_LIMIT_MS
 
     # 6 s of video at its real speed, and a model that takes 300 ms a frame
@@ -224,7 +223,7 @@ def test_tc34_a_slow_model_still_keeps_pace_with_a_real_speed_feed(window, tmp_p
 @pytest.mark.skipif(not (HIT_UAV_VIDEO.is_file() and os.environ.get("RAVEN_LONG_TESTS")),
                     reason="the full 110 s test video at real speed takes about 4 minutes: set RAVEN_LONG_TESTS=1")
 @pytest.mark.parametrize("rate", [1.0, 2.0])
-def test_tc34_the_trained_model_keeps_pace_with_the_full_test_video(window, tmp_path, rate):
+def test_tc43_the_trained_model_keeps_pace_with_the_full_test_video(window, tmp_path, rate):
     from raven.gui.main_window import LAG_LIMIT_S
 
     config, feed = feed_config(tmp_path, HIT_UAV_VIDEO, "t,latitude,longitude\n0,1,2\n", analysis_fps=rate,
@@ -235,6 +234,6 @@ def test_tc34_the_trained_model_keeps_pace_with_the_full_test_video(window, tmp_
 
 # ---------------------------------------------------------------- not automated
 
-def test_tc36_recall_and_precision():
-    pytest.skip("TC-36: the evaluation success criteria give no numeric recall/precision targets to test against; "
+def test_tc45_recall_and_precision():
+    pytest.skip("TC-45: the evaluation success criteria give no numeric recall/precision targets to test against; "
                 "the model's metrics on the held-out split are in runs/detect/")

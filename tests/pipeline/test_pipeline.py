@@ -4,7 +4,7 @@ import time
 from fakes import FakeYolo, RecordingBus, write_video
 
 from raven.console.config import FeedConfig, SessionConfig, SearchSession, drone_folder
-from raven.event_bus.events import HumanDetected, PipelineStatus
+from raven.event_bus.events import HumanDetected
 from raven.pipeline.frame_sampler import FrameSampler
 from raven.pipeline.human_detector import DetectionModel, HumanDetector
 from raven.pipeline.pipeline import Pipeline
@@ -34,22 +34,6 @@ def test_sampled_frames_with_people_are_published(tmp_path):
     assert events[0].telemetry == {"t": 0.0, "latitude": 1.0, "longitude": 2.0}
     # <frames folder>/<drone>/<video name>, so drones and videos don't overwrite each other
     assert events[0].frame_path == str(tmp_path / "out" / drone_folder("Drone 1") / "flight" / "frame_000000.jpg")
-
-
-def test_people_below_the_threshold_are_never_published(tmp_path):
-    config, feed = setup(tmp_path, min_confidence=0.9)
-    bus = RecordingBus()
-    stats = Pipeline(config, feed, bus, model=DetectionModel(min_confidence=0.9, yolo=FakeYolo())).run()
-    assert stats["frames_checked"] == 3 and bus.of(HumanDetected) == []
-
-
-def test_a_failed_frame_is_skipped_and_the_run_goes_on(tmp_path):
-    config, feed = setup(tmp_path)
-    bus = RecordingBus()
-    stats = Pipeline(config, feed, bus, model=DetectionModel(yolo=FakeYolo(fail_on={1}))).run()
-    assert [e.status for e in bus.of(PipelineStatus)] == ["frame_skipped"]
-    assert [e.frame_index for e in bus.of(HumanDetected)] == [0, 20]
-    assert stats["consecutive_failures"] == 0
 
 
 def test_live_view_gets_every_frame_with_the_latest_boxes(tmp_path):

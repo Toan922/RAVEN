@@ -1,8 +1,7 @@
 """
-Test plan §2.6, Post Discord Alert: TC-24 to TC-29 (FR-10.2, FR-11, FR-12, NFR-09).
+Test plan §2.6, Post Discord Alert: TC-25 to TC-31 (FR-10.2, FR-11, FR-12, NFR-09).
 Detections go through the real bus, AlertNotifier, DuplicateSuppressor, RetryQueue, AlertFormatter and
-PendingAlertStore; only Discord is a stand-in, which can fail like a network outage. The test plan numbers two
-cases TC-26; they're tc26a and tc26b here.
+PendingAlertStore; only Discord is a stand-in, which can fail like a network outage.
 """
 import io
 
@@ -25,7 +24,7 @@ def alerts_for(tmp_path, events, **alerting):
     return harness
 
 
-def test_tc24_one_alert_with_classification_confidence_image_and_coordinates(tmp_path):
+def test_tc25_one_alert_with_classification_confidence_image_and_coordinates(tmp_path):
     video = write_video(tmp_path / "flight.avi", 30, size=(640, 512))
     csv = tmp_path / "flight.csv"
     csv.write_text("t,latitude,longitude,altitude_agl_m,heading_deg,camera_depression_deg\n0,32.98,-96.75,85,0,50\n")
@@ -49,7 +48,7 @@ def test_tc24_one_alert_with_classification_confidence_image_and_coordinates(tmp
         harness.close()
 
 
-def test_tc25_alerts_are_retried_until_the_network_is_back(tmp_path):
+def test_tc26_alerts_are_retried_until_the_network_is_back(tmp_path):
     harness = alerts_for(tmp_path, [seen(tmp_path, 0, [80])], client=FakeDiscordClient(failures=3))
     try:
         assert len(harness.client.posted) == 1                               # delivered once the network returned
@@ -59,7 +58,7 @@ def test_tc25_alerts_are_retried_until_the_network_is_back(tmp_path):
         harness.close()
 
 
-def test_tc26a_an_alert_waiting_when_the_console_closes_is_sent_after_relaunch(tmp_path):
+def test_tc27_an_alert_waiting_when_the_console_closes_is_sent_after_relaunch(tmp_path):
     down = Alerting(tmp_path, client=FakeDiscordClient(failures=10**6))
     down.publish(seen(tmp_path, 0, [80]))
     assert not down.settle(1)                                                # still waiting for Discord
@@ -74,7 +73,7 @@ def test_tc26a_an_alert_waiting_when_the_console_closes_is_sent_after_relaunch(t
         relaunched.close()
 
 
-def test_tc26b_one_person_in_view_for_30_s_while_the_drone_flies_over_gets_one_alert(tmp_path):
+def test_tc28_one_person_in_view_for_30_s_while_the_drone_flies_over_gets_one_alert(tmp_path):
     # the drone flies north at 2 m/s, two frames a second, for 30 s; the person stands 130 m north of where it
     # started, so they stay in view (the camera sees about 34 to 138 m ahead) as their box crosses the frame
     events = [seen(tmp_path, t / 2, [130], drone_north_m=t) for t in range(60)]
@@ -86,7 +85,7 @@ def test_tc26b_one_person_in_view_for_30_s_while_the_drone_flies_over_gets_one_a
         harness.close()
 
 
-def test_tc27_a_person_who_comes_back_after_more_than_10_s_is_alerted_again(tmp_path):
+def test_tc29_a_person_who_comes_back_after_more_than_10_s_is_alerted_again(tmp_path):
     events = [seen(tmp_path, t, [80]) for t in (0, 1, 2)] + [seen(tmp_path, t, [80]) for t in (13, 14)]
     harness = alerts_for(tmp_path, events)
     try:
@@ -95,7 +94,7 @@ def test_tc27_a_person_who_comes_back_after_more_than_10_s_is_alerted_again(tmp_
         harness.close()
 
 
-def test_tc28_a_person_who_comes_back_within_10_s_is_not_alerted_again(tmp_path):
+def test_tc30_a_person_who_comes_back_within_10_s_is_not_alerted_again(tmp_path):
     events = [seen(tmp_path, t, [80]) for t in (0, 1, 2)] + [seen(tmp_path, t, [80]) for t in (7, 8)]
     harness = alerts_for(tmp_path, events)
     try:
@@ -104,7 +103,7 @@ def test_tc28_a_person_who_comes_back_within_10_s_is_not_alerted_again(tmp_path)
         harness.close()
 
 
-def test_tc29_a_new_person_gets_their_own_alert_and_the_first_is_not_alerted_again(tmp_path):
+def test_tc31_a_new_person_gets_their_own_alert_and_the_first_is_not_alerted_again(tmp_path):
     # person A at 80 m from t=0; person B, 30 m further, walks into view at t=3; both stay until t=8
     events = [seen(tmp_path, t, [80] + ([110] if t >= 3 else [])) for t in range(0, 9)]
     harness = alerts_for(tmp_path, events)

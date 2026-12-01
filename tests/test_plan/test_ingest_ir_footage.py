@@ -1,5 +1,5 @@
 """
-Test plan §2.3, Ingest IR Footage: TC-09 to TC-13 (FR-04.1, FR-04.2, FR-05, FR-06, FR-09, FR-13).
+Test plan §2.3, Ingest IR Footage: TC-10 to TC-14 (FR-04.1, FR-04.2, FR-05, FR-06, FR-09, FR-13).
 
 The live cases run RAVEN's Pipeline against the project's simulated ground station (raven.sim.ground_station,
 unchanged) over real UDP, with the test video built from HIT-UAV when it's on this machine. They need ffmpeg with
@@ -63,7 +63,7 @@ def statuses(bus):
 
 @live
 @pytest.mark.parametrize("rate", [1.0, 2.0])
-def test_tc09_live_feed_is_sampled_at_the_rate_with_telemetry(station, tmp_path, rate):
+def test_tc10_live_feed_is_sampled_at_the_rate_with_telemetry(station, tmp_path, rate):
     station.start_telemetry()
     station.start_video()
     bus = RecordingBus()
@@ -84,7 +84,7 @@ def test_tc09_live_feed_is_sampled_at_the_rate_with_telemetry(station, tmp_path,
     assert bus.of(HumanDetected) and statuses(bus) == []
 
 
-def test_tc10_unsupported_video_format_is_reported(tmp_path, monkeypatch):
+def test_tc11_unsupported_video_format_is_reported(tmp_path, monkeypatch):
     # a recorded video in a format RAVEN can't read is refused before the session starts (FR-04.2)
     unreadable = tmp_path / "flight.avi"
     unreadable.write_bytes(b"RIFF\x00\x00\x00\x00AVI not really a video")
@@ -124,7 +124,7 @@ class _StopAfter:
 
 
 @live
-def test_tc11_no_feed_is_reported_after_10_seconds_and_ingestion_starts_when_it_arrives(station, tmp_path):
+def test_tc12_no_feed_is_reported_after_10_seconds_and_ingestion_starts_when_it_arrives(station, tmp_path):
     station.start_telemetry()
     bus = RecordingBus()
     run = LiveRun(live_pipeline(station, tmp_path, bus))
@@ -142,7 +142,7 @@ def test_tc11_no_feed_is_reported_after_10_seconds_and_ingestion_starts_when_it_
 
 
 @live
-def test_tc12_an_interrupted_feed_is_reported_and_ingestion_resumes(station, tmp_path):
+def test_tc13_an_interrupted_feed_is_reported_and_ingestion_resumes(station, tmp_path):
     station.start_telemetry()
     station.start_video()
     bus = RecordingBus()
@@ -161,7 +161,7 @@ def test_tc12_an_interrupted_feed_is_reported_and_ingestion_resumes(station, tmp
 
 
 @live
-def test_tc13_frames_without_position_data_are_still_analysed_and_marked(station, tmp_path, window):
+def test_tc14_frames_without_position_data_are_still_analysed_and_marked(station, tmp_path, window):
     station.start_telemetry()
     station.start_video()
     bus = RecordingBus()
@@ -188,7 +188,7 @@ def test_tc13_frames_without_position_data_are_still_analysed_and_marked(station
     assert "No telemetry for over 2 s" in window.warning_text("Drone 1")
 
 
-def test_tc13_recorded_flight_frames_carry_their_telemetry(tmp_path):
+def test_tc14_recorded_flight_frames_carry_their_telemetry(tmp_path):
     # the same rule for a recorded flight: every frame gets the telemetry row for its moment in the video
     from fakes import write_video
 
